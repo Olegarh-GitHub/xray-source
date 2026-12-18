@@ -177,6 +177,31 @@ def write_casing_smd(path, phys=False):
     Path(path).write_text(''.join(lines), encoding='ascii')
 
 
+def build_muzzle_flash():
+    """OLR muzzle flash texture (pfx_flame_01.dds) -> additive view model sprite."""
+    src = OLR_GD / 'textures' / 'pfx' / 'pfx_flame_01.dds'
+    img = Image.open(str(src)).convert('RGBA').resize((128, 128))
+    vtf = VTF.VTF(128, 128, version=(7, 4), fmt=VTF.ImageFormats.DXT5,
+                  thumb_fmt=VTF.ImageFormats.NONE, flags=VTF.VTFFlags.EIGHTBITALPHA)
+    vtf.get(mipmap=0).copy_from(img.tobytes(), VTF.ImageFormats.RGBA8888)
+    vtf.compute_mipmaps()
+    buf = io.BytesIO()
+    vtf.save(buf)
+    out_dir = ADDON / 'materials' / 'xray_weapons'
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / 'muzzle_flash.vtf').write_bytes(buf.getvalue())
+    (out_dir / 'muzzle_flash.vmt').write_text(
+        '"UnlitGeneric"\n{\n'
+        '    "$basetexture" "xray_weapons/muzzle_flash"\n'
+        '    "$additive" "1"\n'
+        '    "$ignorez" "1"\n'
+        '    "$vertexalpha" "1"\n'
+        '    "$vertexcolor" "1"\n'
+        '    "$nocull" "1"\n'
+        '}\n', encoding='utf-8')
+    print('muzzle flash ->', out_dir / 'muzzle_flash.vtf')
+
+
 def build_icon():
     """Extract the original OLR AK-74 inventory icon (ui_icon_equipment.dds)."""
     import numpy as np
@@ -387,6 +412,7 @@ def main():
     write_lua_animations(meta)
     build_casing()
     build_icon()
+    build_muzzle_flash()
 
 
 if __name__ == '__main__':

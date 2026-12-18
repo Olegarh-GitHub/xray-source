@@ -1,0 +1,9 @@
+"UnlitGeneric"
+{
+    "$basetexture" "xray_weapons/muzzle_flash"
+    "$additive" "1"
+    "$ignorez" "1"
+    "$vertexalpha" "1"
+    "$vertexcolor" "1"
+    "$nocull" "1"
+}

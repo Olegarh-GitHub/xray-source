@@ -116,11 +116,22 @@ xray_base
   команду `attack`, сервер проверяет `CanFire`, расходует патроны, вызывает
   `FireBullets`, увеличивает `XrayShotSeq` и рассылает звук.
 - Перезарядка: сервер запускает состояние `Reload` и по истечении длительности
-  sequence переносит патроны из резерва; клиент проигрывает анимацию по смене
-  состояния, стрельба заблокирована `SetNextPrimaryFire` на время анимации.
+  sequence переносит патроны из резерва; sequence запускается с сервера через
+  `VM:SendViewModelMatchingSequence` (клиентский `SetSequence` оставляет
+  модель на нулевом кадре). Стрельба заблокирована `SetNextPrimaryFire` на
+  время анимации.
+- Для AK-74 `inertion.enabled=false` как в OLR `[wpn_ak74_hud]
+  allow_inertion = false`: pitch-компенсация X-Ray иначе уводит оружие вбок
+  при взгляде вверх/вниз.
+- Muzzle flash: OLR `pfx_flame_01.dds` -> `xray_weapons/muzzle_flash`,
+  спрайт в `PostDrawTranslucentRenderables` по camera-space offset модели;
+  левый рукав HUD-модели обрезан до перчатки, чтобы не было видно полой
+  внутренности рукава.
 - Управление (клавиши не заняты дефолтными биндами GMod):
-  ЛКМ — огонь, ПКМ — прицел, R — перезарядка, J — режим огня/гранатомёт,
-  N — патроны FMJ/AP, K — оптика, L — глушитель, P — подствольник.
+  ЛКМ — огонь, ПКМ — прицел, R — перезарядка, T — режим огня/гранатомёт,
+  N — патроны FMJ/AP, K — оптика, L — глушитель, O — подствольник.
+  `PlayerButtonDown` не фильтруется по `IsFirstTimePredicted`, иначе
+  события кнопок на клиенте не проходят.
   Дублирующие конкоманды: `xray_cycle_mode`, `xray_cycle_ammo`,
   `xray_attach <scope|silencer|launcher> [0|1|toggle]`.
   Клиент отправляет запрос серверу, сервер валидирует и меняет NetworkVar.

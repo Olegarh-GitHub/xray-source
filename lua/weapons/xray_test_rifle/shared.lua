@@ -8,11 +8,11 @@ SWEP.AdminOnly = false
 SWEP.Slot = 2
 SWEP.SlotPos = 1
 
-SWEP.Instructions = "ЛКМ — огонь | ПКМ — прицел | R — перезарядка | J — режим огня / подствольник | N — патроны FMJ/AP | K — оптика | L — глушитель | P — подствольник"
+SWEP.Instructions = "ЛКМ — огонь | ПКМ — прицел | R — перезарядка | T — режим огня / подствольник | N — патроны FMJ/AP | K — оптика | L — глушитель | O — подствольник"
 SWEP.ViewModel = "models/olr/weapons/wpn_ak74_hud.mdl"
 SWEP.WorldModel = "models/olr/weapons/wpn_ak74.mdl"
 SWEP.UseHands = false
-SWEP.ViewModelFOV = 82
+SWEP.ViewModelFOV = 65
 SWEP.BobScale = 0
 SWEP.SwayScale = 0
 SWEP.DrawCrosshair = false
@@ -55,10 +55,10 @@ SWEP.Config = {
         dispersionFrac = 0.9,
     },
 
-    -- OLR 2.5 sets allow_inertion=false for AK-74; enabled here because the
-    -- framework requirement is to reproduce the X-Ray HUD feel. Set false to
-    -- match OLR 2.5 exactly.
-    inertion = { enabled = true, strength = 0.30 },
+    -- OLR 2.5 [wpn_ak74_hud] sets allow_inertion = false. The pitch
+    -- compensation term makes the weapon slide sideways when looking up/down,
+    -- so keep inertion off for the AK-74.
+    inertion = { enabled = false },
     bobbing = {},
     pdm = {
         dispBase = 1.0,
@@ -72,19 +72,23 @@ SWEP.Config = {
     scopeZoomFactor = 50,
     ironFov = 75,
     zoomRotateTime = 0.2,
+    -- Net aim pose (base offset + zoom offset) preserved from OLR:
+    -- right -0.1144 m, up +0.0168 m, forward -0.015 m (0.10 - 0.115).
     zoomPose = {
-        offset = { -0.1144, 0.0168, -0.115 },
+        offset = { -0.1544, 0.0468, 0.005 },
         rotateX = 0.0002,
         rotateY = 0.0175,
     },
 
-    -- HUD OGF was authored in X-Ray camera space; the runtime yaw of -90
-    -- aligns its model axes with the Source viewmodel basis.
+    -- OLR HUD OGF is authored in X-Ray camera space; yaw -90 maps the
+    -- animated weapon axis (+Y after our Blender->Source conversion) to
+    -- camera forward. Offset brings the weapon closer than the raw OLR
+    -- (0,0,0.1) framing and removes the far-camera sleeve exposure.
     viewmodel = {
-        offset = { 0.10, -0.07, 0.10 },
+        offset = { 0.04, -0.03, -0.02 },
         angles = { 0, -90, 0 },
     },
-    hint = "ЛКМ огонь  ПКМ прицел  R перезарядка  J режим/ГП  N патроны  K оптика  L глушитель  P подствольник",
+    hint = "ЛКМ огонь  ПКМ прицел  R перезарядка  T режим/ГП  N патроны  K оптика  L глушитель  O подствольник",
 
     defaultAttachments = 0,
     attachments = { scope = true, silencer = true, launcher = true },

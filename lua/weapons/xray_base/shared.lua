@@ -265,6 +265,16 @@ function SWEP:SetState(name, duration)
             self:SetXrayState(id)
             hook.Run('XrayWeaponStateChanged', self, XRAY_WEAPONS.StateById(prev), name)
         end
+        local animKey
+        local St = XRAY_WEAPONS.State
+        if id == St.Showing then animKey = 'draw'
+        elseif id == St.Hiding then animKey = 'holster'
+        elseif id == St.Reload or id == St.GrenadeReload then animKey = 'reload'
+        elseif id == St.SwitchingMode then animKey = 'switch'
+        elseif id == St.Fire or id == St.GrenadeFire then animKey = 'shoot'
+        elseif id == St.Idle then animKey = 'idle'
+        end
+        if animKey then self:PlayAnimKey(animKey) end
         self.XrayStateToken = (self.XrayStateToken or 0) + 1
         local token = self.XrayStateToken
         if duration and duration > 0 then
@@ -355,7 +365,6 @@ function SWEP:SelectAnim(key)
 end
 
 function SWEP:PlaySeq(seq, rateOverride)
-    if not CLIENT then return end
     if not seq or seq == '' then return end
     local owner = self:GetOwner()
     if not IsValid(owner) then return end
@@ -364,15 +373,17 @@ function SWEP:PlaySeq(seq, rateOverride)
     local idx = vm:LookupSequence(seq)
     if not idx or idx <= 0 then return end
     local info = XRAY_WEAPONS.Anim(self.Config.animProfile, seq)
-    vm:SetSequence(idx)
-    vm:SetCycle(0)
-    vm:SetPlaybackRate(rateOverride or (info and info.speed) or 1)
+    -- Server-driven: the engine only advances viewmodel animation timing when
+    -- the sequence is sent from the server (same path as weapon_fists.lua).
+    if SERVER then
+        vm:SendViewModelMatchingSequence(idx)
+        vm:SetPlaybackRate(rateOverride or (info and info.speed) or 1)
+    end
     self.XrayCurrentSeq = seq
     self.XrayCurrentInfo = info
 end
 
 function SWEP:PlayAnimKey(key)
-    if not CLIENT then return end
     local seq = self:SelectAnim(key)
     if not seq then return end
     self:PlaySeq(seq)
@@ -382,48 +393,21 @@ function SWEP:PlayAnimKey(key)
     end
 end
 
-function SWEP:EnsureIdleAnim()
-    if not CLIENT then return end
-    if self:GetStateId() ~= XRAY_WEAPONS.State.Idle then return end
-    if CurTime() < (self.XrayIdleResumeAt or 0) then return end
-    local seq = self:SelectAnim('idle')
-    if not seq then return end
-    if self.XrayCurrentSeq ~= seq then
-        self:PlaySeq(seq)
-    end
-end
-
 function SWEP:OnNetStateChanged(id)
     if not CLIENT then return end
     local S = XRAY_WEAPONS.State
     if id == S.Idle then
         self.XrayLocalState = S.Idle
-        self:EnsureIdleAnim()
     elseif id == S.Showing then
-        if self.XrayLocalState ~= S.Showing then
-            self.XrayLocalState = S.Showing
-            self:PlayAnimKey('draw')
-        end
+        self.XrayLocalState = S.Showing
     elseif id == S.Hiding then
-        if self.XrayLocalState ~= S.Hiding then
-            self.XrayLocalState = S.Hiding
-            self:PlayAnimKey('holster')
-        end
+        self.XrayLocalState = S.Hiding
     elseif id == S.Reload then
-        if self.XrayLocalState ~= S.Reload then
-            self.XrayLocalState = S.Reload
-            self:PlayAnimKey('reload')
-        end
+        self.XrayLocalState = S.Reload
     elseif id == S.GrenadeReload then
-        if self.XrayLocalState ~= S.GrenadeReload then
-            self.XrayLocalState = S.GrenadeReload
-            self:PlayAnimKey('reload')
-        end
+        self.XrayLocalState = S.GrenadeReload
     elseif id == S.SwitchingMode then
-        if self.XrayLocalState ~= S.SwitchingMode then
-            self.XrayLocalState = S.SwitchingMode
-            self:PlayAnimKey('switch')
-        end
+        self.XrayLocalState = S.SwitchingMode
     elseif id == S.Fire then
         -- Each shot is driven by the XrayShotSeq counter, not by the state
         -- transition (auto fire stays in Fire across multiple rounds).
@@ -433,11 +417,7 @@ function SWEP:OnNetStateChanged(id)
     elseif id == S.Empty then
         self.XrayLocalState = S.Empty
     elseif id == S.GrenadeFire then
-        if self.XrayLocalState ~= S.GrenadeFire then
-            self.XrayLocalState = S.GrenadeFire
-            self:PlayAnimKey('shoot')
-            XRAY_WEAPONS.Client.Effects.MuzzleLight(self, { flash = true })
-        end
+        self.XrayLocalState = S.GrenadeFire
     end
 end
 
@@ -529,7 +509,7 @@ function SWEP:GetViewModelPosition(pos, ang)
 
     local outAng = Angle(eyeAng.p + ba[1] + bobAng.p + zoomAng.p - kickPitch,
         eyeAng.y + ba[2] + bobAng.y + zoomAng.y + kickYaw,
-        eyeAng.r + ba[3] + bobAng.r + zoomAng.r + kickYaw * 0.5)
+        eyeAng.r + ba[3] + bobAng.r + zoomAng.r)
     return eyePos + baseOff + off, outAng
 end
 
@@ -570,11 +550,18 @@ function SWEP:Think()
             self.XrayLastShotSeqSeen = shotSeq
             self:OnShotClient()
         end
-        if netState == S.Idle then
-            self:EnsureIdleAnim()
-        end
         self:UpdateClientBodygroups()
     elseif SERVER and owner:IsPlayer() then
+        -- Idle/aim animation selection is driven from the server so the engine
+        -- starts the viewmodel animation clock.
+        if self:GetStateId() == S.Idle then
+            local aiming = (owner:KeyDown(IN_ATTACK2) and self:CanAim()) and 1 or 0
+            self.XrayAimFactor = aiming
+            local idleSeq = self:SelectAnim('idle')
+            if idleSeq and self.XrayCurrentSeq ~= idleSeq then
+                self:PlaySeq(idleSeq)
+            end
+        end
         -- Angular velocity of the view, used by actor dispersion (CActor::GetWeaponAccuracy).
         local ea = owner:EyeAngles()
         local prev = self.XrayLastEyeAng
@@ -601,13 +588,7 @@ function SWEP:OnShotClient()
     if not CLIENT then return end
     local S = XRAY_WEAPONS.State
     local cfg = self.Config or {}
-    local interval = 60 / (cfg.rpm or 600)
     self.XrayLocalState = S.Fire
-    local seq = self:SelectAnim('shoot')
-    self:PlaySeq(seq)
-    local info = XRAY_WEAPONS.Anim(cfg.animProfile, seq)
-    local dur = info and info.duration or interval
-    self.XrayIdleResumeAt = CurTime() + math.max(dur, interval * 0.5)
     local ammoDef = self:GetAmmoDef()
     local stats = XRAY_WEAPONS.EffectiveStats(cfg, self:GetAttachmentMask(), ammoDef)
     local burst = (self.XrayRecoil and self.XrayRecoil.burst) or 0

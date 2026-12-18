@@ -9,6 +9,26 @@ local CASING_MODEL = 'models/olr/weapons/shell_545.mdl'
 local CASING_LIFETIME = 6.0
 local CASING_GLOBAL_CAP = 24
 XRAY_WEAPONS.Client.Casings = XRAY_WEAPONS.Client.Casings or {}
+local Flashes = {}
+local flashMaterial
+
+hook.Add('PostDrawTranslucentRenderables', 'XrayWeapons.MuzzleFlashes', function()
+    if #Flashes == 0 then return end
+    local now = CurTime()
+    flashMaterial = flashMaterial or Material('xray_weapons/muzzle_flash')
+    render.SetMaterial(flashMaterial)
+    for i = #Flashes, 1, -1 do
+        local f = Flashes[i]
+        local age = (now - f.start) / f.dur
+        if age >= 1 then
+            table.remove(Flashes, i)
+        else
+            local size = f.size * (1 + age * 0.8)
+            local alpha = math.floor(255 * (1 - age))
+            render.DrawSprite(f.pos, size, size, Color(255, 238, 190, alpha))
+        end
+    end
+end)
 
 local function pruneCasings()
     local now = CurTime()
@@ -93,9 +113,41 @@ function Effects.EjectCasing(weapon)
     end)
 end
 
+function Effects.MuzzleFlash(weapon, stats)
+    local owner = weapon:GetOwner()
+    if not IsValid(owner) or not owner:IsPlayer() then return end
+    local cfg = weapon.Config or {}
+    local vmcfg = cfg.viewmodel or {}
+    local base = vmcfg.offset or { 0, 0, 0.1 }
+    local eyeAng = owner:EyeAngles()
+    local right, up, fwd = eyeAng:Right(), eyeAng:Up(), eyeAng:Forward()
+    local units = XRAY_WEAPONS.UnitsPerMetre
+    local aim = weapon.XrayAimFactor or 0
+    local zx, zy, zz = 0, 0, 0
+    if aim > 0 and cfg.zoomPose then
+        local z = cfg.zoomPose.offset or { -0.1144, 0.0168, -0.115 }
+        zx, zy, zz = z[1] * aim * units, z[2] * aim * units, z[3] * aim * units
+    end
+    -- The HUD OGF muzzle sits near +38.5 Source units (+X) from the origin.
+    local pos = owner:EyePos()
+        + right * ((base[1] or 0) * units + zx + 7.0)
+        + up * ((base[2] or 0) * units + zy)
+        + fwd * ((base[3] or 0) * units + zz + 38.0)
+    local silenced = stats and stats.silenced
+    local dur = silenced and 0.03 or 0.055
+    table.insert(Flashes, {
+        pos = pos,
+        size = silenced and 3.5 or math.Rand(10, 14),
+        start = CurTime(),
+        dur = dur,
+    })
+    if #Flashes > 12 then table.remove(Flashes, 1) end
+end
+
 function Effects.Shot(weapon, stats)
     if not CLIENT then return end
     Effects.MuzzleLight(weapon, stats)
+    Effects.MuzzleFlash(weapon, stats)
     if stats and not stats.silenced then
         Effects.EjectCasing(weapon)
     end

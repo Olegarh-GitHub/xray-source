@@ -243,6 +243,8 @@ def main():
 
     rig = [o for o in bpy.data.objects if o.type == 'ARMATURE'][0]
     nodes, name_to_idx = build_nodes(rig)
+    idx_to_name = {i: n for i, n, _ in nodes}
+    sleeve_bones = {'bip01_l_clavicle', 'bip01_l_upperarm', 'bip01_l_forearm'}
     meshes = [o for o in bpy.data.objects if o.type == 'MESH']
     print('HUD import: bones=%d meshes=%d actions=%d' % (len(nodes), len(meshes), len(bpy.data.actions)))
 
@@ -275,6 +277,18 @@ def main():
         uvs = me.uv_layers.active.data if me.uv_layers.active else None
         for tri in me.loop_triangles:
             target, mat = classify_triangle(obj, tri, vdom, mats)
+            if mat == 'act_arm_perchatka':
+                # The HUD camera sits inside the left sleeve and exposes its
+                # hollow shoulder end; drop left upper/forearm sleeve geometry
+                # and keep only the gloved hand (right arm stays intact).
+                sleeve_w, total_w = 0.0, 0.0
+                for vi in tri.vertices:
+                    for bid, w in vertex_weights(obj, me.vertices[vi], name_to_idx):
+                        total_w += w
+                        if idx_to_name.get(bid, '') in sleeve_bones:
+                            sleeve_w += w
+                if total_w > 0 and sleeve_w / total_w > 0.15:
+                    continue
             rec = {'mat': mat, 'verts': []}
             for li, vi in zip(tri.loops, tri.vertices):
                 v = me.vertices[vi]

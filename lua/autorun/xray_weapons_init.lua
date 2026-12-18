@@ -68,8 +68,7 @@ if CLIENT then
 
     hook.Add('PlayerButtonDown', 'XrayWeapons.Keys', function(ply, key)
         if ply ~= LocalPlayer() then return end
-        if not IsFirstTimePredicted() then return end
-        if key == KEY_J then
+        if key == KEY_T then
             RunConsoleCommand('xray_cycle_mode')
         elseif key == KEY_N then
             RunConsoleCommand('xray_cycle_ammo')
@@ -77,7 +76,7 @@ if CLIENT then
             sendCmd('attach', 'scope', 'toggle')
         elseif key == KEY_L then
             sendCmd('attach', 'silencer', 'toggle')
-        elseif key == KEY_P then
+        elseif key == KEY_O then
             sendCmd('attach', 'launcher', 'toggle')
         end
     end)
