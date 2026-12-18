@@ -1,0 +1,692 @@
+AddCSLuaFile()
+
+SWEP.PrintName = "X-Ray Base"
+SWEP.Author = "xray_weapons"
+SWEP.Category = "X-Ray Weapons"
+SWEP.Spawnable = false
+SWEP.AdminOnly = false
+
+SWEP.ViewModel = ""
+SWEP.WorldModel = ""
+SWEP.UseHands = false
+SWEP.ViewModelFOV = 90
+SWEP.ViewModelFlip = false
+SWEP.BobScale = 0
+SWEP.SwayScale = 0
+SWEP.DrawCrosshair = false
+SWEP.Slot = 2
+SWEP.SlotPos = 1
+
+SWEP.Primary = {
+    ClipSize = 30,
+    DefaultClip = 30,
+    Ammo = "none",
+    Automatic = false,
+}
+SWEP.Secondary = {
+    ClipSize = -1,
+    DefaultClip = -1,
+    Ammo = "none",
+    Automatic = false,
+}
+
+-- Every gameplay value lives in Config of the concrete SWEP.
+SWEP.Config = {
+    profile = "base",
+    animProfile = "",
+    soundProfile = "ak74",
+    holdType = "ar2",
+
+    rpm = 600,
+    clipSize = 30,
+    dispersionBaseDeg = 0.05,
+    dispersionConditionFactor = 5.0,
+    conditionShotDec = 0.0001,
+    misfireProbability = 0.003,
+    misfireConditionK = 0.05,
+
+    hitPower = 1.0,
+    baseDamage = 24,
+    hitImpulse = 140,
+    bulletSpeed = 900,
+    fireDistance = 500,
+
+    camDispersionDeg = 0.15,
+    camDispersionIncDeg = 0.3,
+    recoil = {
+        maxAngleDeg = 5.0,
+        relaxSpeedDeg = 15.0,
+        maxAngleHorzDeg = 20.0,
+        stepAngleHorzDeg = 1.1,
+        dispersionFrac = 0.9,
+    },
+    inertion = { enabled = true },
+    bobbing = {},
+
+    zoom = { enabled = true },
+    scopeZoomFactor = 50,
+    ironFov = 75,
+    zoomRotateTime = 0.2,
+    zoomPose = {
+        offset = { -0.1144, 0.0168, -0.115 },
+        rotateX = 0.0002,
+        rotateY = 0.0175,
+    },
+
+    viewmodel = {
+        offset = { 0, 0, 0.1 }, -- X-Ray HUD position 0,0,0.1 m (right, up, forward)
+        angles = { 0, 0, 0 },
+    },
+
+    defaultAttachments = 0,
+    attachments = {
+        scope = true,
+        silencer = true,
+        launcher = true,
+    },
+    silencer = {
+        hitPower = 0.39,
+        hitImpulse = 14,
+        fireDistance = 250,
+        bulletSpeed = 600,
+    },
+    silencerLight = { range = 0.01, color = { 0.6, 0.5, 0.3 }, time = 0.06 },
+    light = { range = 5, color = { 0.6, 0.5, 0.3 }, time = 0.06 },
+
+    modes = { "single", "auto" },
+    defaultMode = 1,
+    ammoTypes = { "5.45x39_fmj", "5.45x39_ap" },
+    defaultAmmo = 1,
+    startingReserveAmmo = 90,
+
+    animations = {
+        draw = "draw_wo_gl",
+        drawGL = "draw_w_gl",
+        drawGrenade = "draw_grenade_mode",
+        holster = "holster_wo_gl",
+        holsterGL = "holster_w_gl",
+        holsterGrenade = "holster_grenade_mode",
+        idle = "idle",
+        idleAim = "idle_aim",
+        idleGL = "idle_w_gl",
+        idleGLAim = "idle_w_gl_aim",
+        idleGrenade = "idle_grenade",
+        idleGrenadeAim = "idle_g_aim",
+        idleSprint = "idle_sprint",
+        reload = "reload",
+        reloadGL = "reload_w_gl",
+        reloadGrenade = "reload_grenade",
+        shoot = "shoot",
+        shootGL = "shoot_w_gl",
+        shootGrenade = "shoot_grenade",
+        switchOn = "switch_grenade",
+        switchOff = "switch_grenade_off",
+    },
+
+    sounds = {},
+}
+
+local BASE_BODYGROUPS = { scope = 1, silencer = 2, launcher = 3, grenade = 4 }
+local WORLD_BODYGROUPS = { launcher = 1, scope = 2, silencer = 3, magazine = 4 }
+
+function SWEP:SetupDataTables()
+    self:NetworkVar("Int", 0, "XrayState")
+    self:NetworkVar("Int", 1, "XrayAttach")
+    self:NetworkVar("Int", 2, "XrayMode")
+    self:NetworkVar("Int", 3, "XrayAmmoType")
+    self:NetworkVar("Int", 4, "XrayGrenades")
+    self:NetworkVar("Int", 5, "XrayShotSeq")
+    self:NetworkVar("Float", 0, "XrayCondition")
+    self:NetworkVar("Bool", 0, "XrayJammed")
+end
+
+function SWEP:GetCfg(key, default)
+    local cfg = self.Config or {}
+    local v = cfg[key]
+    if v == nil then return default end
+    return v
+end
+
+function SWEP:GetStateId()
+    local id = self:GetXrayState()
+    if not id or id == 0 then return XRAY_WEAPONS.State.Idle end
+    return id
+end
+
+function SWEP:GetStateName()
+    return XRAY_WEAPONS.StateById(self:GetStateId())
+end
+
+function SWEP:GetAttachmentMask()
+    return self:GetXrayAttach() or 0
+end
+
+function SWEP:GetAmmoDef()
+    local list = self.Config.ammoTypes or {}
+    local idx = self:GetXrayAmmoType() or 1
+    local key = list[idx] or list[1]
+    return XRAY_WEAPONS.AmmoDefs[key], key
+end
+
+function SWEP:GetSound(key)
+    local set = XRAY_WEAPONS.Sounds[self.Config.soundProfile or self.Config.profile]
+    if not set then return "" end
+    return set[key] or ""
+end
+
+function SWEP:EmitWeaponSound(key, volume, pitch)
+    local path = self:GetSound(key)
+    if not path or path == "" then return end
+    self:EmitSound(path, 85, pitch or math.Rand(98, 102), volume or 1.0, CHAN_WEAPON)
+end
+
+function SWEP:Initialize()
+    self:SetHoldType(self.Config.holdType or "ar2")
+    self.XrayLocalState = nil
+    self.XrayLastNetState = nil
+    self.XrayCurrentSeq = nil
+    self.XrayIdleResumeAt = 0
+    if SERVER then
+        self:SetXrayState(XRAY_WEAPONS.State.Idle)
+        self:SetXrayAttach(self.Config.defaultAttachments or 0)
+        self:SetXrayMode(self.Config.defaultMode or 1)
+        self:SetXrayAmmoType(self.Config.defaultAmmo or 1)
+        self:SetXrayGrenades(0)
+        self:SetXrayCondition(1.0)
+        self:SetXrayJammed(false)
+        self:SetXrayShotSeq(0)
+        local clip = self.Primary.ClipSize or self.Config.clipSize or 30
+        if self:Clip1() <= 0 then self:SetClip1(clip) end
+    end
+    if CLIENT then
+        self.XrayAimFactor = 0
+        self.XrayWantAim = false
+        self.XrayInertionLastDir = nil
+        self.XrayBobTime = 0
+        self.XrayBobReminder = 0
+        self.XrayLastAppliedFOV = nil
+        self.XrayLastShotSeqSeen = 0
+        self.XrayHintUntil = CurTime() + 9
+        XRAY_WEAPONS.Client.Recoil.Reset(self)
+    end
+end
+
+function SWEP:Equip(owner)
+    if SERVER and IsValid(owner) and self.Primary.Ammo then
+        local reserve = self.Config.startingReserveAmmo or 90
+        if owner:GetAmmoCount(self.Primary.Ammo) == 0 then
+            owner:GiveAmmo(reserve, self.Primary.Ammo)
+        end
+    end
+end
+
+function SWEP:Deploy()
+    if CLIENT then
+        XRAY_WEAPONS.Client.Scope.Reset(self, self:GetOwner())
+        self.XrayLastNetState = nil
+        self.XrayHintUntil = CurTime() + 9
+    end
+    if SERVER then
+        local seq = self:SelectAnim('draw')
+        local dur = XRAY_WEAPONS.AnimDuration(self.Config.animProfile, seq, 0.4)
+        self:SetState('Showing', dur)
+    end
+    return true
+end
+
+function SWEP:Holster(nextWep)
+    if CLIENT then
+        XRAY_WEAPONS.Client.Scope.Reset(self, self:GetOwner())
+        XRAY_WEAPONS.Client.Recoil.Reset(self, self:GetOwner(), true)
+        self.XrayWantAim = false
+    end
+    if SERVER then
+        if XRAY_WEAPONS.FireBlocked[self:GetStateId()] then
+            self:SetState('Idle')
+        end
+        self:EmitWeaponSound('holster', 0.8)
+    end
+    return true
+end
+
+function SWEP:OnRemove()
+    if CLIENT then
+        XRAY_WEAPONS.Client.Scope.Reset(self, self:GetOwner())
+        XRAY_WEAPONS.Client.Recoil.Reset(self, self:GetOwner(), true)
+    end
+end
+
+function SWEP:SetState(name, duration)
+    local id = XRAY_WEAPONS.StateId(name)
+    self.XrayLocalState = id
+    if SERVER then
+        local prev = self:GetXrayState()
+        if prev ~= id then
+            self:SetXrayState(id)
+            hook.Run('XrayWeaponStateChanged', self, XRAY_WEAPONS.StateById(prev), name)
+        end
+        self.XrayStateToken = (self.XrayStateToken or 0) + 1
+        local token = self.XrayStateToken
+        if duration and duration > 0 then
+            timer.Simple(duration, function()
+                if not IsValid(self) or self.XrayStateToken ~= token then return end
+                if self:GetXrayState() ~= id then return end
+                self:OnStateFinished(XRAY_WEAPONS.StateById(id))
+            end)
+        end
+    end
+    return id
+end
+
+function SWEP:OnStateFinished(stateName)
+    if stateName == 'Showing' or stateName == 'Hiding' or stateName == 'SwitchingMode'
+        or stateName == 'Fire' or stateName == 'Misfire' or stateName == 'Empty'
+        or stateName == 'GrenadeFire' then
+        if self:GetXrayJammed() and stateName == 'Misfire' then
+            self:SetState('Idle')
+        else
+            self:SetState('Idle')
+        end
+    end
+end
+
+function SWEP:CanFire()
+    if not IsValid(self:GetOwner()) then return false end
+    if self:GetNextPrimaryFire() > CurTime() then return false end
+    if self:GetXrayJammed() then return false end
+    local id = self:GetStateId()
+    if XRAY_WEAPONS.FireBlocked[id] then return false end
+    return true
+end
+
+function SWEP:CanAim()
+    local id = self:GetStateId()
+    return self.Config.zoom and self.Config.zoom.enabled ~= false and
+        (id == XRAY_WEAPONS.State.Idle or id == XRAY_WEAPONS.State.Fire)
+end
+
+function SWEP:IsGrenadeMode()
+    local modes = self.Config.modes or {}
+    return modes[self:GetXrayMode() or 1] == 'grenade'
+end
+
+function SWEP:IsAutomaticMode()
+    local modes = self.Config.modes or {}
+    local m = modes[self:GetXrayMode() or 1]
+    return m == 'auto' or m == 'grenade'
+end
+
+function SWEP:SelectAnim(key)
+    local a = self.Config.animations or {}
+    local gl = XRAY_WEAPONS.HasAttachment(self:GetAttachmentMask(), 'launcher')
+    local gmode = self:IsGrenadeMode()
+    local aiming = (self.XrayAimFactor or 0) > 0.5
+    if key == 'idle' then
+        if gmode then
+            if aiming then return a.idleGrenadeAim or a.idleGrenade or a.idle end
+            return a.idleGrenade or a.idle
+        end
+        if gl then
+            if aiming then return a.idleGLAim or a.idleGL or a.idle end
+            return a.idleGL or a.idle
+        end
+        if aiming then return a.idleAim or a.idle end
+        return a.idle
+    elseif key == 'draw' then
+        if gmode then return a.drawGrenade or a.draw end
+        if gl then return a.drawGL or a.draw end
+        return a.draw
+    elseif key == 'holster' then
+        if gmode then return a.holsterGrenade or a.holster end
+        if gl then return a.holsterGL or a.holster end
+        return a.holster
+    elseif key == 'reload' then
+        if gmode then return a.reloadGrenade or a.reload end
+        if gl then return a.reloadGL or a.reload end
+        return a.reload
+    elseif key == 'shoot' then
+        if gmode then return a.shootGrenade or a.shoot end
+        if gl then return a.shootGL or a.shoot end
+        return a.shoot
+    elseif key == 'switch' then
+        if gmode then return a.switchOn or a.switchOff else return a.switchOff or a.switchOn end
+    end
+    return a[key]
+end
+
+function SWEP:PlaySeq(seq, rateOverride)
+    if not CLIENT then return end
+    if not seq or seq == '' then return end
+    local owner = self:GetOwner()
+    if not IsValid(owner) then return end
+    local vm = owner:GetViewModel()
+    if not IsValid(vm) then return end
+    local idx = vm:LookupSequence(seq)
+    if not idx or idx <= 0 then return end
+    local info = XRAY_WEAPONS.Anim(self.Config.animProfile, seq)
+    vm:SetSequence(idx)
+    vm:SetCycle(0)
+    vm:SetPlaybackRate(rateOverride or (info and info.speed) or 1)
+    self.XrayCurrentSeq = seq
+    self.XrayCurrentInfo = info
+end
+
+function SWEP:PlayAnimKey(key)
+    if not CLIENT then return end
+    local seq = self:SelectAnim(key)
+    if not seq then return end
+    self:PlaySeq(seq)
+    local info = self.XrayCurrentInfo
+    if info and not info.loop then
+        self.XrayIdleResumeAt = CurTime() + info.duration
+    end
+end
+
+function SWEP:EnsureIdleAnim()
+    if not CLIENT then return end
+    if self:GetStateId() ~= XRAY_WEAPONS.State.Idle then return end
+    if CurTime() < (self.XrayIdleResumeAt or 0) then return end
+    local seq = self:SelectAnim('idle')
+    if not seq then return end
+    if self.XrayCurrentSeq ~= seq then
+        self:PlaySeq(seq)
+    end
+end
+
+function SWEP:OnNetStateChanged(id)
+    if not CLIENT then return end
+    local S = XRAY_WEAPONS.State
+    if id == S.Idle then
+        self.XrayLocalState = S.Idle
+        self:EnsureIdleAnim()
+    elseif id == S.Showing then
+        if self.XrayLocalState ~= S.Showing then
+            self.XrayLocalState = S.Showing
+            self:PlayAnimKey('draw')
+        end
+    elseif id == S.Hiding then
+        if self.XrayLocalState ~= S.Hiding then
+            self.XrayLocalState = S.Hiding
+            self:PlayAnimKey('holster')
+        end
+    elseif id == S.Reload then
+        if self.XrayLocalState ~= S.Reload then
+            self.XrayLocalState = S.Reload
+            self:PlayAnimKey('reload')
+        end
+    elseif id == S.GrenadeReload then
+        if self.XrayLocalState ~= S.GrenadeReload then
+            self.XrayLocalState = S.GrenadeReload
+            self:PlayAnimKey('reload')
+        end
+    elseif id == S.SwitchingMode then
+        if self.XrayLocalState ~= S.SwitchingMode then
+            self.XrayLocalState = S.SwitchingMode
+            self:PlayAnimKey('switch')
+        end
+    elseif id == S.Fire then
+        -- Each shot is driven by the XrayShotSeq counter, not by the state
+        -- transition (auto fire stays in Fire across multiple rounds).
+        self.XrayLocalState = S.Fire
+    elseif id == S.Misfire then
+        self.XrayLocalState = S.Misfire
+    elseif id == S.Empty then
+        self.XrayLocalState = S.Empty
+    elseif id == S.GrenadeFire then
+        if self.XrayLocalState ~= S.GrenadeFire then
+            self.XrayLocalState = S.GrenadeFire
+            self:PlayAnimKey('shoot')
+            XRAY_WEAPONS.Client.Effects.MuzzleLight(self, { flash = true })
+        end
+    end
+end
+
+local function findBodygroup(ent, name, fallback)
+    if not IsValid(ent) then return nil end
+    ent.XrayBodygroupCache = ent.XrayBodygroupCache or {}
+    if ent.XrayBodygroupCache[name] then return ent.XrayBodygroupCache[name] end
+    local idx
+    local ok, n = pcall(function() return ent:GetNumBodyGroups() end)
+    if ok and type(n) == 'number' and n > 0 then
+        for i = 0, n - 1 do
+            local ok2, nm = pcall(function() return ent:GetBodygroupName(i) end)
+            if ok2 and nm and string.lower(nm) == name then
+                idx = i
+                break
+            end
+        end
+    end
+    if not idx then idx = fallback end
+    ent.XrayBodygroupCache[name] = idx
+    return idx
+end
+
+function SWEP:SetModelBodygroup(ent, table_, name, value)
+    local idx = findBodygroup(ent, name, table_[name])
+    if idx then
+        pcall(function() ent:SetBodygroup(idx, value) end)
+    end
+end
+
+function SWEP:UpdateClientBodygroups()
+    if not CLIENT then return end
+    local owner = self:GetOwner()
+    if not IsValid(owner) then return end
+    local mask = self:GetAttachmentMask()
+    local grenades = self:GetXrayGrenades() or 0
+    if self.XrayLastBodygroupMask == mask and self.XrayLastBodygroupGrenades == grenades then return end
+    self.XrayLastBodygroupMask = mask
+    self.XrayLastBodygroupGrenades = grenades
+
+    local vm = owner:GetViewModel()
+    if IsValid(vm) then
+        local bgs = XRAY_WEAPONS.HudBodygroups(mask, grenades > 0)
+        for name, val in pairs(bgs) do
+            self:SetModelBodygroup(vm, BASE_BODYGROUPS, name, val)
+        end
+    end
+end
+
+function SWEP:UpdateWorldBodygroups()
+    local mask = self:GetAttachmentMask()
+    if self.XrayLastWorldMask == mask then return end
+    self.XrayLastWorldMask = mask
+    local wb = {
+        scope = XRAY_WEAPONS.HasAttachment(mask, 'scope') and 1 or 0,
+        silencer = XRAY_WEAPONS.HasAttachment(mask, 'silencer') and 1 or 0,
+        launcher = XRAY_WEAPONS.HasAttachment(mask, 'launcher') and 1 or 0,
+        magazine = 0,
+    }
+    for name, val in pairs(wb) do
+        self:SetModelBodygroup(self, WORLD_BODYGROUPS, name, val)
+    end
+end
+
+function SWEP:GetViewModelPosition(pos, ang)
+    local owner = self:GetOwner()
+    if not IsValid(owner) or not owner:IsPlayer() then return pos, ang end
+    local dt = FrameTime()
+    local eyePos = owner:EyePos()
+    local eyeAng = owner:EyeAngles()
+    local right, up, fwd = eyeAng:Right(), eyeAng:Up(), eyeAng:Forward()
+
+    local iner = XRAY_WEAPONS.Client.Inertion.Update(self, owner, dt)
+    local bobPos, bobAng = XRAY_WEAPONS.Client.Bobbing.Update(self, owner, dt)
+    local zoomPos, zoomAng = XRAY_WEAPONS.Client.Scope.GetViewPose(self)
+    local kickPitch, kickYaw, kickBack = XRAY_WEAPONS.Client.Recoil.GetViewKick(self)
+
+    local off = Vector(0, 0, 0)
+    off = off + right * iner.x + up * iner.y + fwd * iner.z
+    off = off + right * bobPos.x + up * bobPos.y + fwd * bobPos.z
+    off = off + right * zoomPos.x + up * zoomPos.y + fwd * zoomPos.z
+    off = off - fwd * kickBack
+
+    local vmcfg = self.Config.viewmodel or {}
+    local base = vmcfg.offset or { 0, 0, 0.1 }
+    local units = XRAY_WEAPONS.UnitsPerMetre
+    local baseOff = right * (base[1] * units) + up * (base[2] * units) + fwd * (base[3] * units)
+    local ba = vmcfg.angles or { 0, 0, 0 }
+
+    local outAng = Angle(eyeAng.p + ba[1] + bobAng.p + zoomAng.p - kickPitch,
+        eyeAng.y + ba[2] + bobAng.y + zoomAng.y + kickYaw,
+        eyeAng.r + ba[3] + bobAng.r + zoomAng.r + kickYaw * 0.5)
+    return eyePos + baseOff + off, outAng
+end
+
+function SWEP:DrawHUD()
+    if not CLIENT then return end
+    local owner = self:GetOwner()
+    if not IsValid(owner) or not owner:IsPlayer() then return end
+    -- Scope overlay / iron-sight crosshair. Ammo and fire mode use the
+    -- gamemode's standard HUD (no duplicate custom panel).
+    XRAY_WEAPONS.Client.Scope.DrawHUD(self, owner)
+    if self.XrayHintUntil and CurTime() < self.XrayHintUntil and self.Config.hint then
+        draw.SimpleText(self.Config.hint, 'DermaDefault', 24, ScrH() - 28,
+            Color(255, 255, 255, 200), TEXT_ALIGN_LEFT, TEXT_ALIGN_BOTTOM)
+    end
+end
+
+function SWEP:Think()
+    local owner = self:GetOwner()
+    if not IsValid(owner) then return end
+    local S = XRAY_WEAPONS.State
+    local dt = FrameTime()
+
+    if CLIENT then
+        if owner:IsPlayer() then
+            self.XrayWantAim = self:CanAim() and owner:KeyDown(IN_ATTACK2) or false
+            XRAY_WEAPONS.Client.Scope.Update(self, owner, dt)
+            XRAY_WEAPONS.Client.Recoil.Apply(self, owner, dt)
+        end
+        local netState = self:GetStateId()
+        if self.XrayLastNetState ~= netState then
+            self.XrayLastNetState = netState
+            self:OnNetStateChanged(netState)
+        end
+        local shotSeq = self:GetXrayShotSeq() or 0
+        if self.XrayLastShotSeqSeen == nil then
+            self.XrayLastShotSeqSeen = shotSeq
+        elseif shotSeq ~= self.XrayLastShotSeqSeen then
+            self.XrayLastShotSeqSeen = shotSeq
+            self:OnShotClient()
+        end
+        if netState == S.Idle then
+            self:EnsureIdleAnim()
+        end
+        self:UpdateClientBodygroups()
+    elseif SERVER and owner:IsPlayer() then
+        -- Angular velocity of the view, used by actor dispersion (CActor::GetWeaponAccuracy).
+        local ea = owner:EyeAngles()
+        local prev = self.XrayLastEyeAng
+        if prev then
+            local dp = ea.p - prev.p
+            while dp > 180 do dp = dp - 360 end
+            while dp < -180 do dp = dp + 360 end
+            local dy = ea.y - prev.y
+            while dy > 180 do dy = dy - 360 end
+            while dy < -180 do dy = dy + 360 end
+            local mag = math.rad(math.sqrt(dp * dp + dy * dy))
+            self.XrayAngVel = mag / math.max(dt, 0.001)
+        end
+        self.XrayLastEyeAng = ea
+    end
+    self:UpdateWorldBodygroups()
+
+    if SERVER and IsValid(owner) and owner:KeyDown(IN_ATTACK) and self:IsAutomaticMode() and self:CanFire() then
+        self:PrimaryAttack()
+    end
+end
+
+function SWEP:OnShotClient()
+    if not CLIENT then return end
+    local S = XRAY_WEAPONS.State
+    local cfg = self.Config or {}
+    local interval = 60 / (cfg.rpm or 600)
+    self.XrayLocalState = S.Fire
+    local seq = self:SelectAnim('shoot')
+    self:PlaySeq(seq)
+    local info = XRAY_WEAPONS.Anim(cfg.animProfile, seq)
+    local dur = info and info.duration or interval
+    self.XrayIdleResumeAt = CurTime() + math.max(dur, interval * 0.5)
+    local ammoDef = self:GetAmmoDef()
+    local stats = XRAY_WEAPONS.EffectiveStats(cfg, self:GetAttachmentMask(), ammoDef)
+    local burst = (self.XrayRecoil and self.XrayRecoil.burst) or 0
+    XRAY_WEAPONS.Client.Recoil.Shot(self, burst)
+    XRAY_WEAPONS.Client.Effects.Shot(self, stats)
+end
+
+function SWEP:Reload()
+end
+
+function SWEP:SecondaryAttack()
+end
+
+function SWEP:GetNPCAdapter()
+    local weapon = self
+    return {
+        CanFire = function() return weapon:CanFire() end,
+        FireOnce = function() if weapon.PrimaryAttack then weapon:PrimaryAttack() end end,
+        Reload = function() if weapon.Reload then weapon:Reload() end end,
+        GetState = function() return weapon:GetStateName() end,
+    }
+end
+
+function SWEP:GetWeaponState()
+    return {
+        class = self:GetClass(),
+        uid = self:EntIndex(),
+        state = self:GetStateName(),
+        ammo = self:Clip1(),
+        ammoType = self:GetXrayAmmoType(),
+        attachments = self:GetXrayAttach(),
+        fireMode = self:GetXrayMode(),
+        grenades = self:GetXrayGrenades(),
+        condition = self:GetXrayCondition(),
+        jammed = self:GetXrayJammed(),
+    }
+end
+
+function SWEP:RestoreWeaponState(tbl)
+    if not SERVER or type(tbl) ~= 'table' then return false end
+    if tbl.state then self:SetState(tbl.state) end
+    if tbl.ammo then self:SetClip1(tbl.ammo) end
+    if tbl.ammoType then self:SetXrayAmmoType(tbl.ammoType) end
+    if tbl.attachments then self:SetXrayAttach(tbl.attachments) end
+    if tbl.fireMode then self:SetXrayMode(tbl.fireMode) end
+    if tbl.grenades then self:SetXrayGrenades(tbl.grenades) end
+    if tbl.condition then self:SetXrayCondition(tbl.condition) end
+    if tbl.jammed ~= nil then self:SetXrayJammed(tbl.jammed and true or false) end
+    return true
+end
+
+function SWEP:HandleXrayCommand(cmd, a, b)
+    if not SERVER then return end
+    if cmd == 'cycle_mode' and self.CycleMode then
+        self:CycleMode()
+    elseif cmd == 'cycle_ammo' and self.CycleAmmoType then
+        self:CycleAmmoType()
+    elseif cmd == 'attach' and self.SetXrayAttachment then
+        local flag = XRAY_WEAPONS.AttachNames[a]
+        if flag then
+            local on
+            if b == 'toggle' then
+                on = not XRAY_WEAPONS.HasAttachment(self:GetAttachmentMask(), a)
+            else
+                on = (b == '1' or b == 'true' or b == 'on')
+            end
+            self:SetXrayAttachment(a, on)
+        end
+    elseif cmd == 'attack' then
+        self:PrimaryAttack()
+    elseif cmd == 'reload' then
+        self:Reload()
+    elseif cmd == 'reset' then
+        self:RestoreWeaponState({ state = 'Idle', ammo = self.Primary.ClipSize, attachments = 0,
+            fireMode = self.Config.defaultMode or 1, ammoType = self.Config.defaultAmmo or 1,
+            condition = 1, jammed = false })
+        self:SetXrayGrenades(0)
+    end
+end
+
+XRAY_WEAPONS = XRAY_WEAPONS or {}
+XRAY_WEAPONS.BaseSWEP = SWEP

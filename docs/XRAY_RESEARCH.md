@@ -196,9 +196,9 @@ OGF содержит встроенные моции (28 шт., 55 костей,
 |---|---|
 | Скелетная HUD-модель OGF + OMF-моции | MDL с 55 костями; 28 sequence, свой SMD exporter (BST 5.0 не экспортирует sequences) |
 | Кости видимости `wpn_scope` и др. | `$bodygroup scope/silencer/launcher/grenade` (геометрия вырезана по vertex groups) |
-| Позиция HUD = camera matrix * HUD offset | `SWEP:GetViewModelPosition`, модель уже в camera-space (units = 39.37/m) |
+| Позиция HUD = camera matrix * HUD offset | `SWEP:GetViewModelPosition`, модель уже в camera-space (units = 39.37/m); для OLR HUD OGF ось модели требует доворота `yaw = -90°` |
 | Камера-эффекторы bobbing/shot/zoom | клиентские модули `cl_bobbing`, `cl_recoil`, `cl_scope`, `cl_inertion`; `BobScale = SwayScale = 0` |
-| Сервер-авторитетный FSM, события `GE_WPN_STATE_CHANGE` | серверные NetworkVar + клиентское предсказание анимаций/звуков |
+| Сервер-авторитетный FSM, события `GE_WPN_STATE_CHANGE` | серверные NetworkVar + счётчик выстрелов `XrayShotSeq`; клиент проигрывает анимации/эффекты по состоянию и счётчику |
 | Инвентарь/патроны X-Ray | `SWEP.Primary.ClipSize`, кастомные типы патронов GMod (`game.AddAmmoType`), обычные SWEP-методы |
 | `CWeaponMagazined` | `xray_base` (FSM/сеть/viewmodel) → `xray_base_magazined` (магазин, режимы, перезарядка) → `xray_test_rifle` (AK-74) |
 | Частицы/гильзы X-Ray | Source-эффекты: `FireBullets`, `util.Effect`, гильзы через `ents.CreateClientProp` с лимитом времени жизни |

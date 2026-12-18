@@ -1,0 +1,145 @@
+AddCSLuaFile()
+
+SWEP.PrintName = "AK-74 (OLR 2.5)"
+SWEP.Base = "xray_base_grenade"
+SWEP.Category = "X-Ray Weapons"
+SWEP.Spawnable = true
+SWEP.AdminOnly = false
+SWEP.Slot = 2
+SWEP.SlotPos = 1
+
+SWEP.Instructions = "ЛКМ — огонь | ПКМ — прицел | R — перезарядка | J — режим огня / подствольник | N — патроны FMJ/AP | K — оптика | L — глушитель | P — подствольник"
+SWEP.ViewModel = "models/olr/weapons/wpn_ak74_hud.mdl"
+SWEP.WorldModel = "models/olr/weapons/wpn_ak74.mdl"
+SWEP.UseHands = false
+SWEP.ViewModelFOV = 82
+SWEP.BobScale = 0
+SWEP.SwayScale = 0
+SWEP.DrawCrosshair = false
+
+SWEP.Primary.ClipSize = 30
+SWEP.Primary.DefaultClip = 30
+SWEP.Primary.Ammo = "xray_545_fmj"
+SWEP.Primary.Automatic = true
+
+SWEP.Config = {
+    profile = "ak74",
+    animProfile = "ak74",
+    soundProfile = "ak74",
+    holdType = "ar2",
+
+    -- OLR 2.5 w_ak74.ltx
+    rpm = 600,
+    clipSize = 30,
+    dispersionBaseDeg = 0.05,
+    dispersionConditionFactor = 5.0,
+    conditionShotDec = 0.0001,
+    misfireProbability = 0.003,
+    misfireConditionK = 0.05,
+
+    -- hit_power 0.40 is a relative multiplier; baseDamage maps it to a Source
+    -- damage scale so the AK-74 lands around 24 damage per FMJ round.
+    hitPower = 0.40,
+    baseDamage = 60,
+    hitImpulse = 140,
+    bulletSpeed = 900,
+    fireDistance = 500,
+
+    camDispersionDeg = 0.15,
+    camDispersionIncDeg = 0.3,
+    recoil = {
+        maxAngleDeg = 5.0,
+        relaxSpeedDeg = 15.0,
+        maxAngleHorzDeg = 20.0,
+        stepAngleHorzDeg = 1.1,
+        dispersionFrac = 0.9,
+    },
+
+    -- OLR 2.5 sets allow_inertion=false for AK-74; enabled here because the
+    -- framework requirement is to reproduce the X-Ray HUD feel. Set false to
+    -- match OLR 2.5 exactly.
+    inertion = { enabled = true, strength = 0.30 },
+    bobbing = {},
+    pdm = {
+        dispBase = 1.0,
+        dispVelFactor = 1.3,
+        dispAccelFactor = 1.3,
+        crouch = 1.0,
+        crouchNoAcc = 1.0,
+    },
+
+    zoom = { enabled = true },
+    scopeZoomFactor = 50,
+    ironFov = 75,
+    zoomRotateTime = 0.2,
+    zoomPose = {
+        offset = { -0.1144, 0.0168, -0.115 },
+        rotateX = 0.0002,
+        rotateY = 0.0175,
+    },
+
+    -- HUD OGF was authored in X-Ray camera space; the runtime yaw of -90
+    -- aligns its model axes with the Source viewmodel basis.
+    viewmodel = {
+        offset = { 0.10, -0.07, 0.10 },
+        angles = { 0, -90, 0 },
+    },
+    hint = "ЛКМ огонь  ПКМ прицел  R перезарядка  J режим/ГП  N патроны  K оптика  L глушитель  P подствольник",
+
+    defaultAttachments = 0,
+    attachments = { scope = true, silencer = true, launcher = true },
+    silencer = {
+        hitPower = 0.39,
+        hitImpulse = 14,
+        fireDistance = 250,
+        bulletSpeed = 600,
+    },
+    silencerLight = { range = 0.01, color = { 0.6, 0.5, 0.3 }, time = 0.06 },
+    light = { range = 5, color = { 0.6, 0.5, 0.3 }, time = 0.06 },
+
+    fireModes = { 1, -1 },
+    modes = { 'single', 'auto', 'grenade' },
+    defaultMode = 2,
+    ammoTypes = { '5.45x39_fmj', '5.45x39_ap' },
+    defaultAmmo = 1,
+    startingReserveAmmo = 90,
+    maxGrenades = 2,
+    grenadeFireDelay = 1.0,
+
+    animations = {
+        draw = 'draw_wo_gl',
+        drawGL = 'draw_w_gl',
+        drawGrenade = 'draw_grenade_mode',
+        holster = 'holster_wo_gl',
+        holsterGL = 'holster_w_gl',
+        holsterGrenade = 'holster_grenade_mode',
+        idle = 'idle',
+        idleAim = 'idle_aim',
+        idleGL = 'idle_w_gl',
+        idleGLAim = 'idle_w_gl_aim',
+        idleGrenade = 'idle_grenade',
+        idleGrenadeAim = 'idle_g_aim',
+        idleSprint = 'idle_sprint',
+        reload = 'reload',
+        reloadGL = 'reload_w_gl',
+        reloadGrenade = 'reload_grenade',
+        shoot = 'shoot',
+        shootGL = 'shoot_w_gl',
+        shootGrenade = 'shoot_grenade',
+        switchOn = 'switch_grenade',
+        switchOff = 'switch_grenade_off',
+    },
+}
+
+if CLIENT then
+    SWEP.WepSelectIcon = surface.GetTextureID("vgui/entities/xray_test_rifle")
+end
+
+function SWEP:Equip(owner)
+    XRAY_WEAPONS.BaseSWEP.Equip(self, owner)
+    if SERVER and IsValid(owner) then
+        if owner:GetAmmoCount('xray_545_ap') == 0 then
+            owner:GiveAmmo(30, 'xray_545_ap')
+        end
+    end
+end

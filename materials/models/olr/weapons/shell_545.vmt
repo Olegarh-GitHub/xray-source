@@ -1,0 +1,6 @@
+"VertexLitGeneric"
+{
+    "$basetexture" "models/olr/weapons/shell_545"
+    "$surfaceprop" "metal"
+    "$model" "1"
+}

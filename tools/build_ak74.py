@@ -11,6 +11,7 @@ Pipeline:
   6. Lua: generate lua/xray/weapons/sh_animations.lua from meta.json
 """
 import argparse
+import io
 import json
 import re
 import shutil
@@ -20,10 +21,12 @@ import sys
 from pathlib import Path
 
 import soundfile as sf
+from PIL import Image
+import srctools.vtf as VTF
 
 HERE = Path(__file__).resolve().parent
 ADDON = HERE.parent
-BUILD = HERE / 'build' / 'ak74_hud'
+BUILD = Path(r'F:/Games/STALKER-OLR25/_olr_research/porting/build/xray_weapons/ak74_hud')
 OLR_GD = Path(r'F:/Games/STALKER-OLR25/gamedata')
 BLENDER = Path(r'F:/SteamLibrary/steamapps/common/Blender/blender.exe')
 STUDIOMDL = Path(r'E:/Steam/steamapps/common/GarrysMod/bin/studiomdl.exe')
@@ -77,6 +80,31 @@ def copy_materials():
     print('materials ->', dst)
 
 
+def convert_scope_overlay():
+    """OLR wpn_crosshair.dds is the PSO/universal scope reticle + vignette."""
+    src = OLR_GD / 'textures' / 'wpn' / 'wpn_crosshair.dds'
+    img = Image.open(str(src)).convert('RGBA')
+    w, h = img.size
+    vtf = VTF.VTF(w, h, version=(7, 4), fmt=VTF.ImageFormats.DXT5,
+                   thumb_fmt=VTF.ImageFormats.NONE, flags=VTF.VTFFlags.EIGHTBITALPHA)
+    vtf.get(mipmap=0).copy_from(img.tobytes(), VTF.ImageFormats.RGBA8888)
+    vtf.compute_mipmaps()
+    buf = io.BytesIO()
+    vtf.save(buf)
+    out_dir = ADDON / 'materials' / 'xray_weapons'
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / 'scope_ak74.vtf').write_bytes(buf.getvalue())
+    (out_dir / 'scope_ak74.vmt').write_text(
+        '"UnlitGeneric"\n{\n'
+        '    "$basetexture" "xray_weapons/scope_ak74"\n'
+        '    "$vertexalpha" "1"\n'
+        '    "$vertexcolor" "1"\n'
+        '    "$ignorez" "1"\n'
+        '    "$no_fullbright" "1"\n'
+        '}\n', encoding='utf-8')
+    print('scope overlay ->', out_dir / 'scope_ak74.vtf')
+
+
 def copy_world_model():
     src = OLR_WEAPONS / 'models' / 'olr' / 'weapons'
     dst = ADDON / 'models' / MODEL_SUBDIR
@@ -101,6 +129,136 @@ def convert_sounds():
         out = dst / (out_name + '.wav')
         sf.write(str(out), data, sr, subtype='PCM_16')
         print('sound %-12s <- %s (%.2fs)' % (out_name, src.name, len(data) / sr))
+
+
+def write_casing_smd(path, phys=False):
+    """Small 5.45 casing: 8-sided brass cylinder along +X, with box physics."""
+    import math
+    if phys:
+        mn, mx = (-0.9, -0.4, -0.4), (0.9, 0.4, 0.4)
+        faces = [(0,1,3,2),(4,6,7,5),(0,4,5,1),(2,3,7,6),(0,2,6,4),(1,5,7,3)]
+        c = [(x, y, z) for x in (mn[0], mx[0]) for y in (mn[1], mx[1]) for z in (mn[2], mx[2])]
+        lines = ['version 1\nnodes\n0 "root" -1\nend\nskeleton\ntime 0\n'
+                 '0 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000\nend\ntriangles\n']
+        for a, b, d, e in faces:
+            for i0, i1, i2 in ((a, b, d), (a, d, e)):
+                lines.append('phys\n')
+                for idx in (i0, i1, i2):
+                    x, y, z = c[idx]
+                    lines.append('0 %.4f %.4f %.4f 0 0 1 0 0\n' % (x, y, z))
+        lines.append('end\n')
+        Path(path).write_text(''.join(lines), encoding='ascii')
+        return
+    seg = 8
+    r = 0.30
+    x0, x1 = -0.75, 0.75
+    ring = [(0.0, math.cos(i * math.pi * 2 / seg) * r, math.sin(i * math.pi * 2 / seg) * r) for i in range(seg)]
+    lines = ['version 1\nnodes\n0 "root" -1\nend\nskeleton\ntime 0\n'
+             '0 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000\nend\ntriangles\n']
+    def vtx(x, y, z, nx, ny, nz):
+        return '0 %.5f %.5f %.5f %.5f %.5f %.5f 0 0 1 0 1.0\n' % (x, y, z, nx, ny, nz)
+    def tri(p1, p2, p3):
+        lines.append('shell_545\n')
+        for p in (p1, p2, p3):
+            x, y, z, nx, ny, nz = p
+            lines.append(vtx(x, y, z, nx, ny, nz))
+    for i in range(seg):
+        a = i * math.pi * 2 / seg
+        b = (i + 1) * math.pi * 2 / seg
+        y0, z0 = math.cos(a) * r, math.sin(a) * r
+        y1, z1 = math.cos(b) * r, math.sin(b) * r
+        ny0, nz0 = math.cos(a), math.sin(a)
+        ny1, nz1 = math.cos(b), math.sin(b)
+        tri((x0, y0, z0, 0, ny0, nz0), (x1, y0, z0, 0, ny0, nz0), (x1, y1, z1, 0, ny1, nz1))
+        tri((x0, y0, z0, 0, ny0, nz0), (x1, y1, z1, 0, ny1, nz1), (x0, y1, z1, 0, ny1, nz1))
+        tri((x1, 0, 0, 1, 0, 0), (x1, y1, z1, 1, 0, 0), (x1, y0, z0, 1, 0, 0))
+        tri((x0, 0, 0, -1, 0, 0), (x0, y0, z0, -1, 0, 0), (x0, y1, z1, -1, 0, 0))
+    lines.append('end\n')
+    Path(path).write_text(''.join(lines), encoding='ascii')
+
+
+def build_icon():
+    """Extract the original OLR AK-74 inventory icon (ui_icon_equipment.dds)."""
+    import numpy as np
+    src = OLR_GD / 'textures' / 'ui' / 'ui_icon_equipment.dds'
+    im = Image.open(str(src)).convert('RGBA')
+    region = im.crop((240, 270, 500, 365))
+    arr = np.array(region)
+    mask = (arr[:, :, 3] > 8) & (arr[:, :, :3].max(axis=2) > 10)
+    ys, xs = np.where(mask)
+    trim = region.crop((int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1))
+    # Spawnmenu PNG icon (256x128 canvas, transparent background)
+    canvas = Image.new('RGBA', (256, 128), (0, 0, 0, 0))
+    canvas.alpha_composite(trim, ((256 - trim.width) // 2, (128 - trim.height) // 2))
+    vgui_dir = ADDON / 'materials' / 'vgui' / 'entities'
+    vgui_dir.mkdir(parents=True, exist_ok=True)
+    canvas.save(str(vgui_dir / 'xray_test_rifle.png'))
+    # VTF/VMT for WepSelectIcon (surface.GetTextureID)
+    vtf = VTF.VTF(256, 128, version=(7, 4), fmt=VTF.ImageFormats.DXT5,
+                  thumb_fmt=VTF.ImageFormats.NONE, flags=VTF.VTFFlags.EIGHTBITALPHA)
+    vtf.get(mipmap=0).copy_from(canvas.tobytes(), VTF.ImageFormats.RGBA8888)
+    vtf.compute_mipmaps()
+    buf = io.BytesIO()
+    vtf.save(buf)
+    (vgui_dir / 'xray_test_rifle.vtf').write_bytes(buf.getvalue())
+    (vgui_dir / 'xray_test_rifle.vmt').write_text(
+        '"UnlitGeneric"\n{\n'
+        '    "$basetexture" "vgui/entities/xray_test_rifle"\n'
+        '    "$vertexalpha" "1"\n'
+        '    "$vertexcolor" "1"\n'
+        '    "$ignorez" "1"\n'
+        '    "$no_fullbright" "1"\n'
+        '}\n', encoding='utf-8')
+    print('icon ->', vgui_dir / 'xray_test_rifle.png')
+
+
+def build_casing():
+    out_dir = BUILD / 'casing'
+    out_dir.mkdir(parents=True, exist_ok=True)
+    write_casing_smd(out_dir / 'shell.smd')
+    write_casing_smd(out_dir / 'phys.smd', phys=True)
+    qc = out_dir / 'shell_545.qc'
+    qc.write_text(
+        '$modelname "%s/shell_545.mdl"\n'
+        '$cdmaterials "models/%s/"\n'
+        '$surfaceprop "metal"\n'
+        '$contents "solid"\n'
+        '$model "shell" "shell.smd"\n'
+        '$sequence idle "shell.smd" fps 1\n'
+        '$collisionmodel "phys.smd"\n{\n    $mass 0.01\n    $concave\n    $maxconvexpieces 4\n}\n'
+        % (MODEL_SUBDIR, MODEL_SUBDIR), encoding='utf-8')
+    log = out_dir / 'shell_545.log'
+    with open(log, 'w', encoding='utf-8') as f:
+        r = subprocess.run([str(STUDIOMDL), '-game', str(GMOD), '-nop4', str(qc)],
+                           stdout=f, stderr=subprocess.STDOUT, text=True)
+    text = log.read_text(encoding='utf-8', errors='replace')
+    if r.returncode != 0 or any(ln.startswith('ERROR') for ln in text.splitlines()):
+        print(text[-3000:])
+        raise SystemExit('studiomdl failed for shell_545')
+    # package compiled model
+    src_dir = GMOD / 'models' / MODEL_SUBDIR
+    dst = ADDON / 'models' / MODEL_SUBDIR
+    for p in sorted(src_dir.glob('shell_545.*')):
+        if p.suffix.lower() in ('.mdl', '.vvd', '.vtx', '.phy'):
+            shutil.copy2(p, dst / p.name)
+            p.unlink()
+    # simple brass material
+    mat_dir = ADDON / 'materials' / 'models' / MODEL_SUBDIR
+    img = Image.new('RGBA', (16, 16), (182, 142, 62, 255))
+    vtf = VTF.VTF(16, 16, version=(7, 4), fmt=VTF.ImageFormats.DXT1,
+                  thumb_fmt=VTF.ImageFormats.NONE, flags=VTF.VTFFlags.EMPTY)
+    vtf.get(mipmap=0).copy_from(img.tobytes(), VTF.ImageFormats.RGBA8888)
+    vtf.compute_mipmaps()
+    buf = io.BytesIO()
+    vtf.save(buf)
+    (mat_dir / 'shell_545.vtf').write_bytes(buf.getvalue())
+    (mat_dir / 'shell_545.vmt').write_text(
+        '"VertexLitGeneric"\n{\n'
+        '    "$basetexture" "models/%s/shell_545"\n'
+        '    "$surfaceprop" "metal"\n'
+        '    "$model" "1"\n'
+        '}\n' % MODEL_SUBDIR, encoding='utf-8')
+    print('shell casing -> models/%s/shell_545.mdl' % MODEL_SUBDIR)
 
 
 def qc_text(meta):
@@ -195,12 +353,14 @@ def write_lua_animations(meta):
     rows = []
     for seq in sorted(meta['animations']):
         info = meta['animations'][seq]
-        rows.append('        ["%s"] = { duration = %.4f, loop = %s },  -- OLR action "%s"' % (
-            seq, info['duration'], 'true' if info['loop'] else 'false', info['action']))
+        rows.append(
+            '        ["%s"] = { duration = %.4f, loop = %s, speed = %.2f, frames = %d },'
+            '  -- OLR action "%s"' % (
+                seq, info['duration'], 'true' if info['loop'] else 'false',
+                info.get('speed', 1.0), info.get('frames', 0), info['action']))
     text = (
         '-- Auto-generated by tools/build_ak74.py from OLR wpn_ak74_hud.ogf motions.\n'
         '-- Do not edit by hand; rerun the build script.\n'
-        'if SERVER then return end\n\n'
         'XRAY_WEAPONS = XRAY_WEAPONS or {}\n'
         'XRAY_WEAPONS.Animations = XRAY_WEAPONS.Animations or {}\n\n'
         'XRAY_WEAPONS.Animations["ak74"] = {\n'
@@ -218,12 +378,15 @@ def main():
         run_blender_export()
     meta = json.loads((BUILD / 'meta.json').read_text(encoding='utf-8'))
     copy_materials()
+    convert_scope_overlay()
     copy_world_model()
     convert_sounds()
     compile_model(meta)
     package_model()
     validate()
     write_lua_animations(meta)
+    build_casing()
+    build_icon()
 
 
 if __name__ == '__main__':

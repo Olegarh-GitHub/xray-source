@@ -1,0 +1,8 @@
+"UnlitGeneric"
+{
+    "$basetexture" "xray_weapons/scope_ak74"
+    "$vertexalpha" "1"
+    "$vertexcolor" "1"
+    "$ignorez" "1"
+    "$no_fullbright" "1"
+}
