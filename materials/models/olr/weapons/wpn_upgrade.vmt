@@ -1,0 +1,17 @@
+"VertexLitGeneric"
+{
+    "$basetexture" "models/olr/weapons/wpn_upgrade"
+    "$bumpmap" "models/olr/weapons/wpn_upgrade_bump"
+    "$surfaceprop" "metal"
+    "$model" "1"
+
+    "$phong" "1"
+    "$phongboost" "3.0"
+    "$phongexponent" "24"
+    "$phongfresnelranges" "[1 5 22.5]"
+
+    "$envmap" "env_cubemap"
+    "$envmaptint" "[0.035 0.035 0.035]"
+    "$envmapfresnel" "0.5"
+    "$normalmapalphaenvmapmask" "1"
+}

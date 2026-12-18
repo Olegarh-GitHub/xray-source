@@ -1,0 +1,17 @@
+"VertexLitGeneric"
+{
+    "$basetexture" "models/olr/weapons/act_arm_perchatka"
+    "$bumpmap" "models/olr/weapons/act_arm_perchatka_bump"
+    "$surfaceprop" "flesh"
+    "$model" "1"
+
+    "$phong" "1"
+    "$phongboost" "1.5"
+    "$phongexponent" "12"
+    "$phongfresnelranges" "[1 1.05 1.25]"
+
+    "$envmap" "env_cubemap"
+    "$envmaptint" "[0.015 0.015 0.015]"
+    "$envmapfresnel" "0.5"
+    "$normalmapalphaenvmapmask" "1"
+}
