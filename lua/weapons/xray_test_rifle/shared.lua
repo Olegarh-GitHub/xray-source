@@ -69,24 +69,29 @@ SWEP.Config = {
     },
 
     zoom = { enabled = true },
+    baseFov = 65,
     scopeZoomFactor = 50,
-    ironFov = 75,
+    ironFov = 60,
     zoomRotateTime = 0.2,
-    -- Net aim pose (base offset + zoom offset) preserved from OLR:
-    -- right -0.1144 m, up +0.0168 m, forward -0.015 m (0.10 - 0.115).
+    -- Camera-space aim pose solved from the AK-74 sight geometry in the
+    -- idle_aim animation: rear notch (3.98, 26.67, -0.60), front post
+    -- (3.70, 42.83, -0.65) in compiled model space (+X right, +Y forward,
+    -- +Z up). Net origin offset (base + zoom) is right -4.441, up +0.517,
+    -- forward -0.590 units; yaw -0.9926 deg and pitch +0.1773 deg align the
+    -- bore with the camera axis so both sights project to screen centre.
     zoomPose = {
-        offset = { -0.1544, 0.0468, 0.005 },
-        rotateX = 0.0002,
-        rotateY = 0.0175,
+        offset = { -0.1528, 0.04313, 0.00502 },
+        pitchDeg = 0.17728,
+        yawDeg = -0.99265,
+        rollDeg = 0,
     },
 
-    -- OLR HUD OGF is authored in X-Ray camera space; yaw -90 maps the
-    -- animated weapon axis (+Y after our Blender->Source conversion) to
-    -- camera forward. Offset brings the weapon closer than the raw OLR
-    -- (0,0,0.1) framing and removes the far-camera sleeve exposure.
+    -- Camera-space {right, up, forward} offset in metres. The compiled HUD
+    -- model's own axes (+X right, +Y forward, +Z up) are mapped to the camera
+    -- in GetViewModelPosition, so no -90 yaw paint is needed here.
     viewmodel = {
         offset = { 0.04, -0.03, -0.02 },
-        angles = { 0, -90, 0 },
+        angles = { 0, 0, 0 },
     },
     hint = "ЛКМ огонь  ПКМ прицел  R перезарядка  T режим/ГП  N патроны  K оптика  L глушитель  O подствольник",
 

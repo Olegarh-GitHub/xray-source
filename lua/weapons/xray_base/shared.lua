@@ -64,18 +64,23 @@ SWEP.Config = {
     bobbing = {},
 
     zoom = { enabled = true },
+    baseFov = 65,
     scopeZoomFactor = 50,
-    ironFov = 75,
+    ironFov = 60,
     zoomRotateTime = 0.2,
+    -- Camera-space aim pose. offset is {right, up, forward} in metres relative
+    -- to Config.viewmodel.offset; pitch/yaw/roll are degrees applied around the
+    -- camera axes (positive pitch raises the muzzle).
     zoomPose = {
         offset = { -0.1144, 0.0168, -0.115 },
-        rotateX = 0.0002,
-        rotateY = 0.0175,
+        pitchDeg = 0,
+        yawDeg = 0,
+        rollDeg = 0,
     },
 
     viewmodel = {
-        offset = { 0, 0, 0.1 }, -- X-Ray HUD position 0,0,0.1 m (right, up, forward)
-        angles = { 0, 0, 0 },
+        offset = { 0, 0, 0.1 }, -- camera-space {right, up, forward} in metres
+        angles = { 0, 0, 0 }, -- extra camera-space pitch/yaw/roll in degrees
     },
 
     defaultAttachments = 0,
@@ -482,35 +487,95 @@ function SWEP:UpdateWorldBodygroups()
     end
 end
 
-function SWEP:GetViewModelPosition(pos, ang)
-    local owner = self:GetOwner()
-    if not IsValid(owner) or not owner:IsPlayer() then return pos, ang end
-    local dt = FrameTime()
-    local eyePos = owner:EyePos()
-    local eyeAng = owner:EyeAngles()
-    local right, up, fwd = eyeAng:Right(), eyeAng:Up(), eyeAng:Forward()
+-- Build the viewmodel entity angle from rotations around the camera axes.
+-- The compiled HUD model's local axes are +X right, +Y forward, +Z up, while
+-- the entity transform maps local +X to Forward, local +Y to Left (-Right) and
+-- local +Z to Up. Converting a camera-space rotation into those entity axes
+-- avoids the roll that plain `eyeAngles + Angle(...)` produces when the
+-- camera pitches (Euler order is Rz*Ry*Rx, so adding to pitch after a -90 yaw
+-- rotates the model around the camera forward axis instead of the right axis).
+local function viewAnglesFromCamera(camAng, pitchDeg, yawDeg, rollDeg)
+    local p, y, r = math.rad(pitchDeg or 0), math.rad(yawDeg or 0), math.rad(rollDeg or 0)
+    local cp, sp = math.cos(p), math.sin(p)
+    local cy, sy = math.cos(y), math.sin(y)
+    local cr, sr = math.cos(r), math.sin(r)
+    -- Q = Rz(yaw) * Rx(pitch) * Ry(roll) in the camera basis (right, forward, up).
+    local q11 = cy * cr - sy * sp * sr
+    local q21 = sy * cr + cy * sp * sr
+    local q31 = -cp * sr
+    local q12 = -sy * cp
+    local q22 = cy * cp
+    local q32 = sp
+    local q13 = cy * sr + sy * sp * cr
+    local q23 = sy * sr - cy * sp * cr
+    local q33 = cp * cr
 
-    local iner = XRAY_WEAPONS.Client.Inertion.Update(self, owner, dt)
-    local bobPos, bobAng = XRAY_WEAPONS.Client.Bobbing.Update(self, owner, dt)
+    local R, F, U = camAng:Right(), camAng:Forward(), camAng:Up()
+    -- Images of the model local axes in world space.
+    local wx = R * q11 + F * q21 + U * q31 -- local +X (right)
+    local wy = R * q12 + F * q22 + U * q32 -- local +Y (forward)
+    local wz = R * q13 + F * q23 + U * q33 -- local +Z (up)
+
+    -- Extract Source entity angles: Forward=wx, Left=wy (-Right), Up=wz.
+    local pitch = math.deg(math.asin(XRAY_WEAPONS.Clamp(-wx.z, -1, 1)))
+    local yaw = math.deg(math.atan2(wx.y, wx.x))
+    local roll = math.deg(math.atan2(wy.z, wz.z))
+    return Angle(pitch, yaw, roll)
+end
+XRAY_WEAPONS.ViewAnglesFromCamera = XRAY_WEAPONS.ViewAnglesFromCamera or viewAnglesFromCamera
+
+function SWEP:ComputeViewModelTransform(basePos, baseAng, dt)
+    local owner = self:GetOwner()
+    if not IsValid(owner) or not owner:IsPlayer() then return basePos, baseAng end
+    dt = dt or 0
+    local R, F, U = baseAng:Right(), baseAng:Forward(), baseAng:Up()
+
+    local iner = Vector(0, 0, 0)
+    local bobPos, bobAng = Vector(0, 0, 0), Angle(0, 0, 0)
+    if dt > 0 then
+        iner = XRAY_WEAPONS.Client.Inertion.Update(self, owner, dt)
+        bobPos, bobAng = XRAY_WEAPONS.Client.Bobbing.Update(self, owner, dt)
+    end
     local zoomPos, zoomAng = XRAY_WEAPONS.Client.Scope.GetViewPose(self)
     local kickPitch, kickYaw, kickBack = XRAY_WEAPONS.Client.Recoil.GetViewKick(self)
 
-    local off = Vector(0, 0, 0)
-    off = off + right * iner.x + up * iner.y + fwd * iner.z
-    off = off + right * bobPos.x + up * bobPos.y + fwd * bobPos.z
-    off = off + right * zoomPos.x + up * zoomPos.y + fwd * zoomPos.z
-    off = off - fwd * kickBack
-
     local vmcfg = self.Config.viewmodel or {}
     local base = vmcfg.offset or { 0, 0, 0.1 }
-    local units = XRAY_WEAPONS.UnitsPerMetre
-    local baseOff = right * (base[1] * units) + up * (base[2] * units) + fwd * (base[3] * units)
     local ba = vmcfg.angles or { 0, 0, 0 }
+    local units = XRAY_WEAPONS.UnitsPerMetre
 
-    local outAng = Angle(eyeAng.p + ba[1] + bobAng.p + zoomAng.p - kickPitch,
-        eyeAng.y + ba[2] + bobAng.y + zoomAng.y + kickYaw,
-        eyeAng.r + ba[3] + bobAng.r + zoomAng.r)
-    return eyePos + baseOff + off, outAng
+    local offR = (base[1] or 0) * units + iner.x + bobPos.x + zoomPos.x
+    local offU = (base[2] or 0) * units + iner.y + bobPos.y + zoomPos.y
+    local offF = (base[3] or 0) * units + iner.z + bobPos.z + zoomPos.z - kickBack
+    local outPos = basePos + R * offR + U * offU + F * offF
+
+    local pitch = (ba[1] or 0) + (bobAng.p or 0) + (zoomAng.p or 0) + kickPitch
+    local yaw = (ba[2] or 0) + (bobAng.y or 0) + (zoomAng.y or 0) + kickYaw
+    local roll = (ba[3] or 0) + (bobAng.r or 0) + (zoomAng.r or 0)
+    local outAng = viewAnglesFromCamera(baseAng, pitch, yaw, roll)
+    return outPos, outAng
+end
+
+function SWEP:GetViewModelPosition(pos, ang)
+    local owner = self:GetOwner()
+    if not IsValid(owner) or not owner:IsPlayer() then return pos, ang end
+    local outPos, outAng = self:ComputeViewModelTransform(pos, ang, FrameTime())
+    self.XrayVMPos, self.XrayVMAng = outPos, outAng
+    return outPos, outAng
+end
+
+-- World transform of the rendered first-person viewmodel. In singleplayer
+-- owner:GetViewModel() stays at the map origin and its bones are in model
+-- space, so effects must apply this transform themselves.
+function SWEP:GetViewmodelWorldTransform()
+    local owner = self:GetOwner()
+    if IsValid(owner) and owner:IsPlayer() then
+        -- Recompute with the current eye angles and recoil state. The cached
+        -- render pose lags by a frame and, mid-burst, misses the shot's view
+        -- kick, which visibly displaces world-space muzzle effects.
+        return self:ComputeViewModelTransform(owner:EyePos(), owner:EyeAngles(), 0)
+    end
+    return self.XrayVMPos, self.XrayVMAng
 end
 
 function SWEP:DrawHUD()

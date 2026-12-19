@@ -1,4 +1,4 @@
--- Client visual effects: muzzle light, casings with a hard lifetime cap.
+-- Client visual effects: muzzle light, flash and casings.
 XRAY_WEAPONS = XRAY_WEAPONS or {}
 XRAY_WEAPONS.Client = XRAY_WEAPONS.Client or {}
 
@@ -12,23 +12,41 @@ XRAY_WEAPONS.Client.Casings = XRAY_WEAPONS.Client.Casings or {}
 local Flashes = {}
 local flashMaterial
 
-hook.Add('PostDrawTranslucentRenderables', 'XrayWeapons.MuzzleFlashes', function()
-    if #Flashes == 0 then return end
-    local now = CurTime()
-    flashMaterial = flashMaterial or Material('xray_weapons/muzzle_flash')
-    render.SetMaterial(flashMaterial)
-    for i = #Flashes, 1, -1 do
-        local f = Flashes[i]
-        local age = (now - f.start) / f.dur
-        if age >= 1 then
-            table.remove(Flashes, i)
-        else
-            local size = f.size * (1 + age * 0.8)
-            local alpha = math.floor(255 * (1 - age))
-            render.DrawSprite(f.pos, size, size, Color(255, 238, 190, alpha))
-        end
-    end
-end)
+-- Attachment points in compiled HUD model space (+X right, +Y forward, +Z up).
+-- Values are measured from the idle and idle_aim animations; the gun only
+-- shifts by ~1.3 units during the shoot sequence. Using fixed model-space
+-- points avoids relying on owner:GetViewModel():GetBonePosition(), whose
+-- coordinate space differs between singleplayer prediction states.
+local IDLE_SILENCER = Vector(3.41, 40.69, -3.26)
+local AIM_SILENCER = Vector(3.70, 40.09, -3.04)
+local IDLE_CARTRIGE = Vector(3.72, 22.54, -4.89)
+local AIM_CARTRIGE = Vector(4.02, 21.93, -4.67)
+
+local function localToWorld(weapon, localPos)
+    local vpos, vang = weapon:GetViewmodelWorldTransform()
+    if not vpos or not vang then return nil end
+    local R, F, U = vang:Right(), vang:Forward(), vang:Up()
+    -- Entity transforms map model local +X (right) to Forward, +Y (forward) to
+    -- Left (-Right) and +Z (up) to Up.
+    return vpos + F * localPos.x - R * localPos.y + U * localPos.z
+end
+
+local function lerpPoint(a, b, t)
+    return Vector(
+        a.x + (b.x - a.x) * t,
+        a.y + (b.y - a.y) * t,
+        a.z + (b.z - a.z) * t)
+end
+
+local function getMuzzleWorldPos(weapon, stats)
+    local f = math.Clamp(weapon.XrayAimFactor or 0, 0, 1)
+    local base = lerpPoint(IDLE_SILENCER, AIM_SILENCER, f)
+    -- Bare muzzle tip is 6.8 units along +Y from the silencer bone; the
+    -- silencer bodygroup extends the tip to roughly 11.2 units.
+    local extra = (stats and stats.silenced) and 11.2 or 6.8
+    local localPos = Vector(base.x - 0.05, base.y + extra, base.z - 0.2)
+    return localToWorld(weapon, localPos)
+end
 
 local function pruneCasings()
     local now = CurTime()
@@ -50,29 +68,11 @@ local function pruneCasings()
     end
 end
 
-function Effects.GetViewBonePos(weapon, boneName, fallbackVec)
-    local owner = weapon:GetOwner()
-    if IsValid(owner) and owner:IsPlayer() then
-        local vm = owner:GetViewModel()
-        if IsValid(vm) then
-            local bid = vm:LookupBone(boneName)
-            if bid then
-                local pos = vm:GetBonePosition(bid)
-                if pos then return pos end
-            end
-        end
-    end
-    owner = weapon:GetOwner()
-    if IsValid(owner) then
-        return owner:EyePos() + owner:EyeAngles():Forward() * 20 + fallbackVec
-    end
-    return weapon:GetPos()
-end
-
-function Effects.MuzzleLight(weapon, stats)
+function Effects.MuzzleLight(weapon, stats, worldPos)
     local owner = weapon:GetOwner()
     if not IsValid(owner) then return end
-    local pos = Effects.GetViewBonePos(weapon, 'wpn_bullet', Vector(0, 0, 4))
+    local pos = worldPos or getMuzzleWorldPos(weapon, stats)
+    if not pos then return end
     local light = DynamicLight(owner:EntIndex())
     if not light then return end
     local cfg = weapon.Config or {}
@@ -92,17 +92,27 @@ function Effects.EjectCasing(weapon)
     local owner = weapon:GetOwner()
     if not IsValid(owner) then return end
     pruneCasings()
-    local pos = Effects.GetViewBonePos(weapon, 'wpn_cartrige', Vector(0, 0, 0))
+
+    local f = math.Clamp(weapon.XrayAimFactor or 0, 0, 1)
+    local localPos = lerpPoint(IDLE_CARTRIGE, AIM_CARTRIGE, f) + Vector(0.25, 0, -0.05)
+    local pos = localToWorld(weapon, localPos)
+    if not pos then return end
+
     local ent = ents.CreateClientProp(CASING_MODEL)
     if not IsValid(ent) then return end
+    ent:Spawn()
     ent:SetPos(pos)
     ent:SetAngles(AngleRand())
-    ent:Spawn()
+    ent:SetCollisionGroup(COLLISION_GROUP_DEBRIS)
+    ent:SetMoveType(MOVETYPE_VPHYSICS)
+    ent:SetSolid(SOLID_VPHYSICS)
+
     local ang = owner:EyeAngles()
     local vel = ang:Right() * math.Rand(45, 70) + ang:Up() * math.Rand(25, 45) + owner:GetVelocity()
     local phys = ent:GetPhysicsObject()
     if IsValid(phys) then
         phys:Wake()
+        phys:SetPos(pos, true)
         phys:SetVelocity(vel)
         phys:AddAngleVelocity(VectorRand() * 600)
     end
@@ -113,26 +123,34 @@ function Effects.EjectCasing(weapon)
     end)
 end
 
-function Effects.MuzzleFlash(weapon, stats)
-    local owner = weapon:GetOwner()
-    if not IsValid(owner) or not owner:IsPlayer() then return end
-    local cfg = weapon.Config or {}
-    local vmcfg = cfg.viewmodel or {}
-    local base = vmcfg.offset or { 0, 0, 0.1 }
-    local eyeAng = owner:EyeAngles()
-    local right, up, fwd = eyeAng:Right(), eyeAng:Up(), eyeAng:Forward()
-    local units = XRAY_WEAPONS.UnitsPerMetre
-    local aim = weapon.XrayAimFactor or 0
-    local zx, zy, zz = 0, 0, 0
-    if aim > 0 and cfg.zoomPose then
-        local z = cfg.zoomPose.offset or { -0.1144, 0.0168, -0.115 }
-        zx, zy, zz = z[1] * aim * units, z[2] * aim * units, z[3] * aim * units
+hook.Add('PostDrawViewModel', 'XrayWeapons.MuzzleFlashes', function(vm, ply, weapon, flags)
+    if #Flashes == 0 then return end
+    if ply ~= LocalPlayer() then return end
+    -- PostDrawViewModel uses the viewmodel FOV projection, which differs from
+    -- the world render FOV. Drawing the world-space muzzle sprite here keeps it
+    -- aligned with the barrel on screen.
+    local frame = FrameNumber()
+    if frame == XRAY_WEAPONS._lastFlashDrawFrame then return end
+    XRAY_WEAPONS._lastFlashDrawFrame = frame
+    local now = CurTime()
+    flashMaterial = flashMaterial or Material('xray_weapons/muzzle_flash')
+    render.SetMaterial(flashMaterial)
+    for i = #Flashes, 1, -1 do
+        local f = Flashes[i]
+        local age = (now - f.start) / f.dur
+        if age >= 1 then
+            table.remove(Flashes, i)
+        else
+            local size = f.size * (1 + age * 0.8)
+            local alpha = math.floor(255 * (1 - age))
+            render.DrawSprite(f.pos, size, size, Color(255, 238, 190, alpha))
+        end
     end
-    -- The HUD OGF muzzle sits near +38.5 Source units (+X) from the origin.
-    local pos = owner:EyePos()
-        + right * ((base[1] or 0) * units + zx + 7.0)
-        + up * ((base[2] or 0) * units + zy)
-        + fwd * ((base[3] or 0) * units + zz + 38.0)
+end)
+
+function Effects.MuzzleFlash(weapon, stats, worldPos)
+    local pos = worldPos or getMuzzleWorldPos(weapon, stats)
+    if not pos then return end
     local silenced = stats and stats.silenced
     local dur = silenced and 0.03 or 0.055
     table.insert(Flashes, {
@@ -146,8 +164,9 @@ end
 
 function Effects.Shot(weapon, stats)
     if not CLIENT then return end
-    Effects.MuzzleLight(weapon, stats)
-    Effects.MuzzleFlash(weapon, stats)
+    local worldPos = getMuzzleWorldPos(weapon, stats)
+    Effects.MuzzleLight(weapon, stats, worldPos)
+    Effects.MuzzleFlash(weapon, stats, worldPos)
     if stats and not stats.silenced then
         Effects.EjectCasing(weapon)
     end

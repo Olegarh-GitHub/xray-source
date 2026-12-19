@@ -7,12 +7,16 @@ XRAY_WEAPONS.Client.Scope = Scope
 local scopeMaterial
 
 local DEFAULT_ZOOM_TIME = 0.2 -- X-Ray ROTATION_TIME
-local DEFAULT_IRON_FOV = 75
+local DEFAULT_BASE_FOV = 65
+local DEFAULT_IRON_FOV = 60
 
 function Scope.Reset(weapon, owner)
     weapon.XrayAimFactor = 0
     weapon.XrayScopeActive = false
+    weapon.XrayLastAppliedFOV = nil
     if IsValid(owner) and owner:IsPlayer() then
+        -- Restore the player's default FOV; Update re-applies baseFov while
+        -- this weapon is deployed.
         owner:SetFOV(0, 0)
     end
 end
@@ -38,14 +42,10 @@ function Scope.Update(weapon, owner, dt)
     weapon.XrayScopeActive = scoped and cur > 0.01 or false
 
     if IsValid(owner) and owner:IsPlayer() then
-        local target
-        if cur <= 0.001 then
-            target = 0
-        else
-            local baseFov = 90
-            local zoomFov = Scope.GetFOV(weapon)
-            target = XRAY_WEAPONS.Lerp(baseFov, zoomFov, cur)
-        end
+        local cfg = weapon.Config or {}
+        local baseFov = cfg.baseFov or DEFAULT_BASE_FOV
+        local zoomFov = Scope.GetFOV(weapon)
+        local target = XRAY_WEAPONS.Lerp(baseFov, zoomFov, cur)
         if weapon.XrayLastAppliedFOV ~= target then
             weapon.XrayLastAppliedFOV = target
             owner:SetFOV(target, 0)
@@ -54,20 +54,17 @@ function Scope.Update(weapon, owner, dt)
     return cur
 end
 
--- Returns camera-local offset (units) and angle (degrees) for the zoom pose.
--- xray HUD config: zoom_offset = -0.1144, 0.0168, -0.115
--- zoom_rotate_x = 0.0002, zoom_rotate_y = 0.0175 (radians in X-Ray)
+-- Returns camera-space offset (right, up, forward; Source units) and rotation
+-- (pitch, yaw, roll; degrees around the camera axes) for the zoom pose.
 function Scope.GetViewPose(weapon)
     local f = weapon.XrayAimFactor or 0
     if f <= 0.0001 then return Vector(0, 0, 0), Angle(0, 0, 0) end
     local cfg = weapon.Config or {}
     local z = cfg.zoomPose or {}
     local off = z.offset or { -0.1144, 0.0168, -0.115 }
-    local rx = z.rotateX or 0.0002
-    local ry = z.rotateY or 0.0175
     local units = XRAY_WEAPONS.UnitsPerMetre
     local pos = Vector(off[1] * f * units, off[2] * f * units, off[3] * f * units)
-    local ang = Angle(math.deg(-rx * f), math.deg(ry * f), 0)
+    local ang = Angle((z.pitchDeg or 0) * f, (z.yawDeg or 0) * f, (z.rollDeg or 0) * f)
     return pos, ang
 end
 

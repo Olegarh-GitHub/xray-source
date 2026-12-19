@@ -66,18 +66,35 @@ if CLIENT then
         sendCmd('reset')
     end)
 
-    hook.Add('PlayerButtonDown', 'XrayWeapons.Keys', function(ply, key)
-        if ply ~= LocalPlayer() then return end
-        if key == KEY_T then
-            RunConsoleCommand('xray_cycle_mode')
-        elseif key == KEY_N then
-            RunConsoleCommand('xray_cycle_ammo')
-        elseif key == KEY_K then
-            sendCmd('attach', 'scope', 'toggle')
-        elseif key == KEY_L then
-            sendCmd('attach', 'silencer', 'toggle')
-        elseif key == KEY_O then
-            sendCmd('attach', 'launcher', 'toggle')
+    -- Unbound keys do not reach PlayerButtonDown on a listen server, and bind
+    -- is a blocked console command for RunConsoleCommand. Poll the raw key
+    -- state on the client instead; this works in singleplayer and multiplayer
+    -- without touching the user's key bindings.
+    local hotkeys = {
+        { key = KEY_T, cmd = 'cycle_mode' },
+        { key = KEY_N, cmd = 'cycle_ammo' },
+        { key = KEY_K, cmd = 'attach', a = 'scope', b = 'toggle' },
+        { key = KEY_L, cmd = 'attach', a = 'silencer', b = 'toggle' },
+        { key = KEY_O, cmd = 'attach', a = 'launcher', b = 'toggle' },
+    }
+    local keyState = {}
+    local chatOpen = false
+    hook.Add('StartChat', 'XrayWeapons.Keys', function() chatOpen = true end)
+    hook.Add('FinishChat', 'XrayWeapons.Keys', function() chatOpen = false end)
+    hook.Add('Think', 'XrayWeapons.Keys', function()
+        if not IsValid(LocalPlayer()) then return end
+        local blocked = chatOpen or gui.IsConsoleVisible()
+            or (IsValid(g_SpawnMenu) and g_SpawnMenu:IsVisible())
+        if blocked then
+            for _, h in ipairs(hotkeys) do keyState[h.key] = input.IsKeyDown(h.key) end
+            return
+        end
+        for _, h in ipairs(hotkeys) do
+            local down = input.IsKeyDown(h.key)
+            if down and not keyState[h.key] then
+                sendCmd(h.cmd, h.a or '', h.b or '')
+            end
+            keyState[h.key] = down
         end
     end)
 else
