@@ -56,7 +56,9 @@ function Bobbing.Update(weapon, owner, dt)
         A = c.walkAmplitude * k
         ST = c.walkSpeed * weapon.XrayBobTime * k
     end
-    A = A * c.scale * (1 - c.aimScale * aim)
+    local S = XRAY_WEAPONS.Client.Settings
+    local userScale = S and S.Value('bobbing_scale', 1) or 1
+    A = A * c.scale * userScale * (1 - c.aimScale * aim)
 
     local sinA = math.abs(math.sin(ST) * A) * reminder
     local cosA = math.cos(ST) * A * reminder

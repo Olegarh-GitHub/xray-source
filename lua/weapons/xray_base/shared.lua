@@ -211,7 +211,7 @@ function SWEP:Initialize()
         self.XrayBobReminder = 0
         self.XrayLastAppliedFOV = nil
         self.XrayLastShotSeqSeen = 0
-        self.XrayHintUntil = CurTime() + 9
+        self.XrayHintStart = CurTime()
         XRAY_WEAPONS.Client.Recoil.Reset(self)
     end
 end
@@ -231,9 +231,10 @@ end
 
 function SWEP:Deploy()
     if CLIENT then
-        XRAY_WEAPONS.Client.Scope.Reset(self, self:GetOwner())
+        -- Keep the current FOV; Scope.Update applies baseFov in the same frame.
+        XRAY_WEAPONS.Client.Scope.Reset(self, self:GetOwner(), false)
         self.XrayLastNetState = nil
-        self.XrayHintUntil = CurTime() + 9
+        self.XrayHintStart = CurTime()
     end
     if SERVER then
         local seq = self:SelectAnim('draw')
@@ -245,7 +246,7 @@ end
 
 function SWEP:Holster(nextWep)
     if CLIENT then
-        XRAY_WEAPONS.Client.Scope.Reset(self, self:GetOwner())
+        XRAY_WEAPONS.Client.Scope.Reset(self, self:GetOwner(), true)
         XRAY_WEAPONS.Client.Recoil.Reset(self, self:GetOwner(), true)
         self.XrayWantAim = false
     end
@@ -260,7 +261,7 @@ end
 
 function SWEP:OnRemove()
     if CLIENT then
-        XRAY_WEAPONS.Client.Scope.Reset(self, self:GetOwner())
+        XRAY_WEAPONS.Client.Scope.Reset(self, self:GetOwner(), true)
         XRAY_WEAPONS.Client.Recoil.Reset(self, self:GetOwner(), true)
     end
 end
@@ -547,15 +548,22 @@ function SWEP:ComputeViewModelTransform(basePos, baseAng, dt)
     local base = vmcfg.offset or { 0, 0, 0.1 }
     local ba = vmcfg.angles or { 0, 0, 0 }
     local units = XRAY_WEAPONS.UnitsPerMetre
+    local S = XRAY_WEAPONS.Client.Settings
+    local offsetR = S and S.Value('vm_offset_r', base[1] or 0) or (base[1] or 0)
+    local offsetU = S and S.Value('vm_offset_u', base[2] or 0) or (base[2] or 0)
+    local offsetF = S and S.Value('vm_offset_f', base[3] or 0) or (base[3] or 0)
+    local angleP = S and S.Value('vm_angle_p', ba[1] or 0) or (ba[1] or 0)
+    local angleY = S and S.Value('vm_angle_y', ba[2] or 0) or (ba[2] or 0)
+    local angleR = S and S.Value('vm_angle_r', ba[3] or 0) or (ba[3] or 0)
 
-    local offR = (base[1] or 0) * units + iner.x + bobPos.x + zoomPos.x
-    local offU = (base[2] or 0) * units + iner.y + bobPos.y + zoomPos.y
-    local offF = (base[3] or 0) * units + iner.z + bobPos.z + zoomPos.z - kickBack
+    local offR = offsetR * units + iner.x + bobPos.x + zoomPos.x
+    local offU = offsetU * units + iner.y + bobPos.y + zoomPos.y
+    local offF = offsetF * units + iner.z + bobPos.z + zoomPos.z - kickBack
     local outPos = basePos + R * offR + U * offU + F * offF
 
-    local pitch = (ba[1] or 0) + (bobAng.p or 0) + (zoomAng.p or 0) + kickPitch
-    local yaw = (ba[2] or 0) + (bobAng.y or 0) + (zoomAng.y or 0) + kickYaw
-    local roll = (ba[3] or 0) + (bobAng.r or 0) + (zoomAng.r or 0)
+    local pitch = angleP + (bobAng.p or 0) + (zoomAng.p or 0) + kickPitch
+    local yaw = angleY + (bobAng.y or 0) + (zoomAng.y or 0) + kickYaw
+    local roll = angleR + (bobAng.r or 0) + (zoomAng.r or 0)
     local outAng = viewAnglesFromCamera(baseAng, pitch, yaw, roll)
     return outPos, outAng
 end
@@ -594,7 +602,10 @@ function SWEP:DrawHUD()
     -- Scope overlay / iron-sight crosshair. Ammo and fire mode use the
     -- gamemode's standard HUD (no duplicate custom panel).
     XRAY_WEAPONS.Client.Scope.DrawHUD(self, owner)
-    if self.XrayHintUntil and CurTime() < self.XrayHintUntil and self.Config.hint then
+    local S = XRAY_WEAPONS.Client.Settings
+    local hintTime = S and S.Value('hud_hint_time', 9) or 9
+    local hintStart = self.XrayHintStart or 0
+    if hintTime > 0 and CurTime() - hintStart < hintTime and self.Config.hint then
         draw.SimpleText(self.Config.hint, 'DermaDefault', 24, ScrH() - 28,
             Color(255, 255, 255, 200), TEXT_ALIGN_LEFT, TEXT_ALIGN_BOTTOM)
     end
@@ -609,6 +620,7 @@ function SWEP:Think()
     if CLIENT then
         if owner:IsPlayer() then
             self.XrayWantAim = self:CanAim() and owner:KeyDown(IN_ATTACK2) or false
+            self.XrayDebugState = self:GetStateName()
             XRAY_WEAPONS.Client.Scope.Update(self, owner, dt)
             XRAY_WEAPONS.Client.Recoil.Apply(self, owner, dt)
         end

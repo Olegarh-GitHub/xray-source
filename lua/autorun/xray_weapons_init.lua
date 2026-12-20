@@ -15,6 +15,7 @@ local SHARED_MODULES = {
 }
 
 local CLIENT_MODULES = {
+    'xray/weapons/cl_settings.lua',
     'xray/weapons/cl_inertion.lua',
     'xray/weapons/cl_bobbing.lua',
     'xray/weapons/cl_recoil.lua',

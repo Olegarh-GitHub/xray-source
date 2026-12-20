@@ -9,30 +9,58 @@ local scopeMaterial
 local DEFAULT_ZOOM_TIME = 0.2 -- X-Ray ROTATION_TIME
 local DEFAULT_BASE_FOV = 65
 local DEFAULT_IRON_FOV = 60
+local FOV_EPSILON = 0.01
 
-function Scope.Reset(weapon, owner)
+local function settings()
+    return XRAY_WEAPONS.Client.Settings
+end
+
+local function cfgValue(weapon, id, fallback)
+    local S = settings()
+    if S then return S.Value(id, fallback) end
+    return fallback
+end
+
+function Scope.DebugLog(weapon, msg)
+    local cv = GetConVar('xray_wpn_fov_debug')
+    if cv and cv:GetBool() then
+        local owner = weapon:GetOwner()
+        print(string.format('[xray_weapons][fov] %s state=%s fov=%.2f',
+            msg, tostring(weapon.XrayDebugState or '?'),
+            IsValid(owner) and owner.GetFOV and owner:GetFOV() or -1))
+    end
+end
+
+-- restoreFov = true only when the weapon stops being active (Holster/OnRemove):
+-- then the player's FOV from before this weapon applied baseFov is restored.
+-- On Deploy restoreFov is false, otherwise the FOV would jump to the engine
+-- default for one frame before Think re-applies baseFov.
+function Scope.Reset(weapon, owner, restoreFov)
     weapon.XrayAimFactor = 0
     weapon.XrayScopeActive = false
+    weapon.XrayCurrentZoomFov = nil
     weapon.XrayLastAppliedFOV = nil
-    if IsValid(owner) and owner:IsPlayer() then
-        -- Restore the player's default FOV; Update re-applies baseFov while
-        -- this weapon is deployed.
-        owner:SetFOV(0, 0)
+    if restoreFov and IsValid(owner) and owner:IsPlayer() then
+        local prev = weapon.XrayPrevFOV
+        weapon.XrayPrevFOV = nil
+        if prev then
+            owner:SetFOV(prev, 0)
+            Scope.DebugLog(weapon, 'restore prev FOV ' .. tostring(prev))
+        end
     end
 end
 
 function Scope.GetFOV(weapon)
     local cfg = weapon.Config or {}
     if XRAY_WEAPONS.HasAttachment(weapon:GetXrayAttach(), 'scope') then
-        return cfg.scopeZoomFactor or 50
+        return cfgValue(weapon, 'scopeZoomFactor', cfg.scopeZoomFactor or 50)
     end
-    return cfg.ironFov or DEFAULT_IRON_FOV
+    return cfgValue(weapon, 'ironFov', cfg.ironFov or DEFAULT_IRON_FOV)
 end
 
 function Scope.Update(weapon, owner, dt)
     local cfg = weapon.Config or {}
-    local zoom = cfg.zoom or {}
-    local time = cfg.zoomRotateTime or DEFAULT_ZOOM_TIME
+    local time = cfgValue(weapon, 'zoomRotateTime', cfg.zoomRotateTime or DEFAULT_ZOOM_TIME)
     local want = weapon.XrayWantAim and 1 or 0
     local cur = weapon.XrayAimFactor or 0
     local rate = 1 / math.max(0.01, time)
@@ -42,12 +70,29 @@ function Scope.Update(weapon, owner, dt)
     weapon.XrayScopeActive = scoped and cur > 0.01 or false
 
     if IsValid(owner) and owner:IsPlayer() then
-        local cfg = weapon.Config or {}
-        local baseFov = cfg.baseFov or DEFAULT_BASE_FOV
-        local zoomFov = Scope.GetFOV(weapon)
-        local target = XRAY_WEAPONS.Lerp(baseFov, zoomFov, cur)
+        local baseFov = cfgValue(weapon, 'baseFov', cfg.baseFov or DEFAULT_BASE_FOV)
+        local zoomFovTarget = Scope.GetFOV(weapon)
+        -- Smoothly move the zoom FOV itself so toggling the scope while aiming
+        -- does not snap from ironFov to scopeZoomFactor in one frame.
+        local curZoom = weapon.XrayCurrentZoomFov or zoomFovTarget
+        if curZoom ~= zoomFovTarget then
+            curZoom = XRAY_WEAPONS.Approach(curZoom, zoomFovTarget, baseFov / math.max(0.05, time), dt)
+        end
+        weapon.XrayCurrentZoomFov = curZoom
+
+        local target = XRAY_WEAPONS.Lerp(baseFov, curZoom, cur)
+        if weapon.XrayPrevFOV == nil then
+            -- Remember the player's own FOV to restore on Holster/OnRemove.
+            weapon.XrayPrevFOV = owner:GetFOV()
+        end
         if weapon.XrayLastAppliedFOV ~= target then
+            Scope.DebugLog(weapon, string.format('apply %.2f -> %.2f', weapon.XrayLastAppliedFOV or -1, target))
             weapon.XrayLastAppliedFOV = target
+            owner:SetFOV(target, 0)
+        elseif math.abs(owner:GetFOV() - target) > FOV_EPSILON then
+            -- Another addon or the engine changed the FOV underneath us; keep
+            -- our target authoritative while this weapon is deployed.
+            Scope.DebugLog(weapon, string.format('re-apply %.2f (owner had %.2f)', target, owner:GetFOV()))
             owner:SetFOV(target, 0)
         end
     end
@@ -63,8 +108,14 @@ function Scope.GetViewPose(weapon)
     local z = cfg.zoomPose or {}
     local off = z.offset or { -0.1144, 0.0168, -0.115 }
     local units = XRAY_WEAPONS.UnitsPerMetre
-    local pos = Vector(off[1] * f * units, off[2] * f * units, off[3] * f * units)
-    local ang = Angle((z.pitchDeg or 0) * f, (z.yawDeg or 0) * f, (z.rollDeg or 0) * f)
+    local r = cfgValue(weapon, 'zoom_offset_r', off[1] or 0)
+    local u = cfgValue(weapon, 'zoom_offset_u', off[2] or 0)
+    local fw = cfgValue(weapon, 'zoom_offset_f', off[3] or 0)
+    local pos = Vector(r * f * units, u * f * units, fw * f * units)
+    local ang = Angle(
+        cfgValue(weapon, 'zoom_pitch', z.pitchDeg or 0) * f,
+        cfgValue(weapon, 'zoom_yaw', z.yawDeg or 0) * f,
+        cfgValue(weapon, 'zoom_roll', z.rollDeg or 0) * f)
     return pos, ang
 end
 
@@ -77,7 +128,8 @@ function Scope.DrawHUD(weapon, owner)
     if weapon.XrayScopeActive then
         -- OLR wpn_crosshair.dds: black vignette + reticle, transparent centre.
         scopeMaterial = scopeMaterial or Material('xray_weapons/scope_ak74')
-        surface.SetDrawColor(255, 255, 255, math.Clamp(f * 255, 0, 255))
+        local opacity = cfgValue(weapon, 'hud_scope_opacity', 1)
+        surface.SetDrawColor(255, 255, 255, math.Clamp(f * opacity * 255, 0, 255))
         surface.SetMaterial(scopeMaterial)
         -- OLR/X-Ray draws the scope reticle across the whole viewport (the
         -- 1024x1024 texture is stretched to the screen aspect).
@@ -87,7 +139,7 @@ function Scope.DrawHUD(weapon, owner)
     end
 
     -- Iron sights: a modest X-Ray style crosshair (4 ticks + center dot).
-    local a = math.Clamp((1 - f) * 255, 0, 255)
+    local a = math.Clamp((1 - f) * cfgValue(weapon, 'hud_iron_opacity', 1) * 255, 0, 255)
     surface.SetDrawColor(255, 255, 255, a)
     local gap, len = 6, 10
     surface.DrawRect(cx - gap - len, cy - 1, len, 2)

@@ -55,6 +55,14 @@ local function cfgOf(weapon)
     local r = weapon.Config and weapon.Config.recoil or {}
     for k, v in pairs(DEFAULTS) do c[k] = v end
     for k, v in pairs(r) do c[k] = v end
+    local S = XRAY_WEAPONS.Client.Settings
+    if S then
+        c.viewPitchDeg = S.Value('recoil_view_pitch', c.viewPitchDeg)
+        c.viewPitchIncDeg = S.Value('recoil_view_pitch_inc', c.viewPitchIncDeg)
+        c.viewYawDeg = S.Value('recoil_view_yaw', c.viewYawDeg)
+        c.viewBack = S.Value('recoil_view_back', c.viewBack)
+        c.viewRecover = S.Value('recoil_view_recover', c.viewRecover)
+    end
     return c
 end
 

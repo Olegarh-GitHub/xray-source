@@ -65,6 +65,8 @@ function Inertion.Update(weapon, owner, dt)
 
     -- Aiming slightly tightens the lag, matching the calmer zoom feel.
     local aim = weapon.XrayAimFactor or 0
-    local mult = (1 - 0.35 * aim) * (c.strength or 1.0)
+    local S = XRAY_WEAPONS.Client.Settings
+    local userScale = S and S.Value('inertion_scale', 1) or 1
+    local mult = (1 - 0.35 * aim) * (c.strength or 1.0) * userScale
     return Vector(ox * mult, oy * mult, oz * mult)
 end
