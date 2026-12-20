@@ -50,6 +50,12 @@ function SWEP:GrenadeReload()
     if not XRAY_WEAPONS.HasAttachment(self:GetAttachmentMask(), 'launcher') then return end
     local maxG = self.Config.maxGrenades or 2
     if (self:GetXrayGrenades() or 0) >= maxG then return end
+    local owner = self:GetOwner()
+    if not IsValid(owner) or XRAY_WEAPONS.GetGrenadeReserve(owner) <= 0 then
+        self:EmitWeaponSound('empty', 0.5)
+        if IsValid(owner) then owner:ChatPrint('[X-Ray] Нет VOG-25 в запасе') end
+        return
+    end
     local seq = self:SelectAnim('reload')
     local dur = XRAY_WEAPONS.AnimDuration(self.Config.animProfile, seq, 1.8)
     self:SetState('GrenadeReload', dur)
@@ -59,6 +65,9 @@ end
 function SWEP:FinishGrenadeReload()
     if not SERVER then return end
     local maxG = self.Config.maxGrenades or 2
-    self:SetXrayGrenades(math.min(maxG, (self:GetXrayGrenades() or 0) + 1))
+    local owner = self:GetOwner()
+    if IsValid(owner) and XRAY_WEAPONS.TakeGrenadeReserve(owner, 1) then
+        self:SetXrayGrenades(math.min(maxG, (self:GetXrayGrenades() or 0) + 1))
+    end
     self:SetState('Idle')
 end

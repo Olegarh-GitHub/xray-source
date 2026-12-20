@@ -230,11 +230,7 @@ function SWEP:SetXrayAttachment(name, on)
     self:SetXrayAttach(newMask)
 
     if name == 'launcher' then
-        if on then
-            if (self:GetXrayGrenades() or 0) == 0 then
-                self:SetXrayGrenades(2)
-            end
-        elseif self:IsGrenadeMode() then
+        if not on and self:IsGrenadeMode() then
             local modes = self.Config.modes or {}
             for i, m in ipairs(modes) do
                 if m ~= 'grenade' then

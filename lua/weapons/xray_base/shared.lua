@@ -222,6 +222,10 @@ function SWEP:Equip(owner)
         if owner:GetAmmoCount(self.Primary.Ammo) == 0 then
             owner:GiveAmmo(reserve, self.Primary.Ammo)
         end
+        local startG = self.Config.startingGrenades or 0
+        if startG > 0 and XRAY_WEAPONS.GetGrenadeReserve(owner) == 0 then
+            XRAY_WEAPONS.AddGrenadeReserve(owner, startG)
+        end
     end
 end
 

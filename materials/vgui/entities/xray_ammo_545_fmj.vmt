@@ -1,0 +1,8 @@
+"UnlitGeneric"
+{
+    "$basetexture" "vgui/entities/xray_ammo_545_fmj"
+    "$vertexalpha" "1"
+    "$vertexcolor" "1"
+    "$ignorez" "1"
+    "$no_fullbright" "1"
+}

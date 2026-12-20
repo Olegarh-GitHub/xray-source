@@ -1,0 +1,6 @@
+"VertexLitGeneric"
+{
+    "$basetexture" "models/wpn/wpn_ammo"
+    "$surfaceprop" "metal"
+    "$model" "1"
+}

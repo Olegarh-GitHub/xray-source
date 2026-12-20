@@ -24,11 +24,39 @@ XRAY_WEAPONS.GrenadeDefs = {
     vog25 = {
         name = 'VOG-25',
         section = 'ammo_vog-25',
+        itemClass = 'xray_vog25',
         damage = 120,
         radius = 220,
         speed = 2200,
     },
 }
+
+-- Reserve of underbarrel grenades carried by the player. Pickups add to it;
+-- GrenadeReload consumes one to load the launcher.
+XRAY_WEAPONS.GrenadeReserveCap = 10
+local GRENADE_RESERVE_KEY = 'xray_vog25'
+
+function XRAY_WEAPONS.GetGrenadeReserve(ply)
+    if not IsValid(ply) then return 0 end
+    return ply:GetNWInt(GRENADE_RESERVE_KEY, 0) or 0
+end
+
+function XRAY_WEAPONS.AddGrenadeReserve(ply, amount)
+    if not IsValid(ply) or (amount or 0) <= 0 then return 0 end
+    local cur = XRAY_WEAPONS.GetGrenadeReserve(ply)
+    local new = math.min(XRAY_WEAPONS.GrenadeReserveCap or 10, cur + amount)
+    if new > cur then ply:SetNWInt(GRENADE_RESERVE_KEY, new) end
+    return new - cur
+end
+
+function XRAY_WEAPONS.TakeGrenadeReserve(ply, amount)
+    amount = amount or 1
+    if not IsValid(ply) or amount <= 0 then return false end
+    local cur = XRAY_WEAPONS.GetGrenadeReserve(ply)
+    if cur < amount then return false end
+    ply:SetNWInt(GRENADE_RESERVE_KEY, cur - amount)
+    return true
+end
 
 -- Register custom GMod ammo types for reserve ammo tracking.
 if game and game.AddAmmoType then

@@ -237,6 +237,64 @@ def build_icon():
     print('icon ->', vgui_dir / 'xray_test_rifle.png')
 
 
+def _write_vgui_icon(class_name, trim, size=128):
+    vgui_dir = ADDON / 'materials' / 'vgui' / 'entities'
+    vgui_dir.mkdir(parents=True, exist_ok=True)
+    canvas = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    scale = min(size * 0.85 / trim.width, size * 0.85 / trim.height)
+    nw = max(1, int(round(trim.width * scale)))
+    nh = max(1, int(round(trim.height * scale)))
+    scaled = trim.resize((nw, nh), Image.LANCZOS)
+    canvas.alpha_composite(scaled, ((size - nw) // 2, (size - nh) // 2))
+    canvas.save(str(vgui_dir / (class_name + '.png')))
+    vtf = VTF.VTF(size, size, version=(7, 4), fmt=VTF.ImageFormats.DXT5,
+                  thumb_fmt=VTF.ImageFormats.NONE, flags=VTF.VTFFlags.EIGHTBITALPHA)
+    vtf.get(mipmap=0).copy_from(canvas.tobytes(), VTF.ImageFormats.RGBA8888)
+    vtf.compute_mipmaps()
+    buf = io.BytesIO()
+    vtf.save(buf)
+    (vgui_dir / (class_name + '.vtf')).write_bytes(buf.getvalue())
+    (vgui_dir / (class_name + '.vmt')).write_text(
+        '"UnlitGeneric"\n{\n'
+        '    "$basetexture" "vgui/entities/%s"\n'
+        '    "$vertexalpha" "1"\n'
+        '    "$vertexcolor" "1"\n'
+        '    "$ignorez" "1"\n'
+        '    "$no_fullbright" "1"\n'
+        '}\n' % class_name, encoding='utf-8')
+    print('icon ->', vgui_dir / (class_name + '.png'))
+
+
+def build_ammo_assets():
+    """Copy ported OLR ammo models/materials and extract spawnmenu icons."""
+    model_src = OLR_PROPS / 'models' / 'weapons' / 'ammo'
+    model_dst = ADDON / 'models' / 'olr' / 'weapons' / 'ammo'
+    model_dst.mkdir(parents=True, exist_ok=True)
+    for name in ('ammo_545x39_fmj', 'ammo_545x39_ap', 'ammo_vog-25'):
+        for p in sorted(model_src.glob(name + '.*')):
+            if p.suffix.lower() in ('.mdl', '.vvd', '.vtx', '.phy'):
+                shutil.copy2(p, model_dst / p.name)
+        print('ammo model ->', model_dst / (name + '.mdl'))
+    mat_src = OLR_PROPS / 'materials' / 'models' / 'wpn'
+    mat_dst = ADDON / 'materials' / 'models' / 'wpn'
+    mat_dst.mkdir(parents=True, exist_ok=True)
+    for base in ('wpn_ammo', 'wpn_vog'):
+        for ext in ('.vmt', '.vtf'):
+            shutil.copy2(mat_src / (base + ext), mat_dst / (base + ext))
+        print('ammo material ->', mat_dst / (base + '.vmt'))
+
+    src = OLR_GD / 'textures' / 'ui' / 'ui_icon_equipment.dds'
+    im = Image.open(str(src)).convert('RGBA')
+    # Pixel boxes of the original OLR inventory icons (ui_icon_equipment.dds).
+    icons = {
+        'xray_ammo_545_fmj': (762, 502, 839, 546),
+        'xray_ammo_545_ap': (568, 507, 636, 545),
+        'xray_vog25': (955, 452, 995, 497),
+    }
+    for class_name, box in icons.items():
+        _write_vgui_icon(class_name, im.crop(box))
+
+
 def build_casing():
     out_dir = BUILD / 'casing'
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -413,6 +471,7 @@ def main():
     build_casing()
     build_icon()
     build_muzzle_flash()
+    build_ammo_assets()
 
 
 if __name__ == '__main__':

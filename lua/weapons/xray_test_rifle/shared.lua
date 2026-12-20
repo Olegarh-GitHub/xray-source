@@ -8,7 +8,7 @@ SWEP.AdminOnly = false
 SWEP.Slot = 2
 SWEP.SlotPos = 1
 
-SWEP.Instructions = "ЛКМ — огонь | ПКМ — прицел | R — перезарядка | T — режим огня / подствольник | N — патроны FMJ/AP | K — оптика | L — глушитель | O — подствольник"
+SWEP.Instructions = "ЛКМ — огонь | ПКМ — прицел | R — перезарядка (в режиме ГП — зарядить VOG из запаса) | T — режим огня / подствольник | N — патроны FMJ/AP | K — оптика | L — глушитель | O — подствольник"
 SWEP.ViewModel = "models/olr/weapons/wpn_ak74_hud.mdl"
 SWEP.WorldModel = "models/olr/weapons/wpn_ak74.mdl"
 SWEP.UseHands = false
@@ -95,7 +95,7 @@ SWEP.Config = {
         offset = { 0.04, -0.03, -0.02 },
         angles = { 0, 0, 0 },
     },
-    hint = "ЛКМ огонь  ПКМ прицел  R перезарядка  T режим/ГП  N патроны  K оптика  L глушитель  O подствольник",
+    hint = "ЛКМ огонь  ПКМ прицел  R перезарядка/ГП  T режим/ГП  N патроны  K оптика  L глушитель  O подствольник",
 
     defaultAttachments = 0,
     attachments = { scope = true, silencer = true, launcher = true },
@@ -114,6 +114,7 @@ SWEP.Config = {
     ammoTypes = { '5.45x39_fmj', '5.45x39_ap' },
     defaultAmmo = 1,
     startingReserveAmmo = 90,
+    startingGrenades = 2,
     maxGrenades = 2,
     grenadeFireDelay = 1.0,
 
