@@ -70,7 +70,9 @@ SWEP.Config = {
 
     zoom = { enabled = true },
     baseFov = 65,
-    scopeZoomFactor = 50,
+    -- OLR/X-Ray w_ak74.ltx: scope_zoom_factor = 50 (same as irons, ~1.8x at
+    -- FOV 90). PSO-1 is 4x: 2*atan(tan(65/2)/4) ~= 18.2 deg.
+    scopeZoomFactor = 18.2,
     ironFov = 60,
     zoomRotateTime = 0.2,
     -- Camera-space aim pose solved from the AK-74 sight geometry in the

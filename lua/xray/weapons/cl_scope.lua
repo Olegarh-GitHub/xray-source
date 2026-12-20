@@ -79,8 +79,9 @@ function Scope.DrawHUD(weapon, owner)
         scopeMaterial = scopeMaterial or Material('xray_weapons/scope_ak74')
         surface.SetDrawColor(255, 255, 255, math.Clamp(f * 255, 0, 255))
         surface.SetMaterial(scopeMaterial)
-        local size = math.min(w, h) * 1.02
-        surface.DrawTexturedRect(cx - size / 2, cy - size / 2, size, size)
+        -- OLR/X-Ray draws the scope reticle across the whole viewport (the
+        -- 1024x1024 texture is stretched to the screen aspect).
+        surface.DrawTexturedRect(0, 0, w, h)
         surface.SetDrawColor(255, 255, 255, 255)
         return true
     end

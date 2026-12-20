@@ -578,6 +578,11 @@ function SWEP:GetViewmodelWorldTransform()
     return self.XrayVMPos, self.XrayVMAng
 end
 
+-- X-Ray hides the HUD weapon while the optical scope overlay is active.
+function SWEP:PreDrawViewModel(vm, weapon, ply)
+    if self.XrayScopeActive then return true end
+end
+
 function SWEP:DrawHUD()
     if not CLIENT then return end
     local owner = self:GetOwner()
