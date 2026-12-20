@@ -57,16 +57,48 @@ function Server.FireBullet(weapon, owner, stats, ammoDef)
     owner:FireBullets(bullet)
 end
 
+-- Launcher muzzle in world space. The underbarrel launcher muzzle sits at
+-- about (right 3.7, forward 40.0, down 25.5) in the compiled HUD model space,
+-- plus the configured camera-space viewmodel offset.
+local LAUNCHER_MUZZLE = Vector(3.7, 40.0, -25.5)
+
+function Server.GetLauncherMuzzle(weapon, owner)
+    local eye = owner:EyePos()
+    local ang = owner:EyeAngles()
+    local vm = (weapon.Config and weapon.Config.viewmodel) or {}
+    local off = vm.offset or { 0, 0, 0 }
+    local units = XRAY_WEAPONS.UnitsPerMetre or 39.37
+    local r = (off[1] or 0) * units + LAUNCHER_MUZZLE.x
+    local u = (off[2] or 0) * units + LAUNCHER_MUZZLE.z
+    local f = (off[3] or 0) * units + LAUNCHER_MUZZLE.y
+    return eye + ang:Right() * r + ang:Up() * u + ang:Forward() * f
+end
+
+function Server.SpawnVogProjectile(weapon, owner, def)
+    if not SERVER or not IsValid(owner) then return nil end
+    local ent = ents.Create('xray_vog_projectile')
+    if not IsValid(ent) then return nil end
+    local pos = Server.GetLauncherMuzzle(weapon, owner)
+    local dir = owner:GetAimVector()
+    ent.XrayOwner = owner
+    ent.XrayWeapon = weapon
+    ent.XrayDef = def
+    ent.XraySpawnPos = pos
+    ent.XrayVelocity = dir * (def.speed or (76 * 39.37))
+    ent:SetPos(pos)
+    ent:SetAngles(dir:Angle())
+    ent:Spawn()
+    return ent
+end
+
 function Server.ExplodeGrenade(weapon, owner, pos, def)
     if not SERVER then return end
     local dmg = def.damage or 120
-    local radius = def.radius or 220
+    local radius = def.radius or 200
     util.BlastDamage(weapon, owner, pos, radius, dmg)
     local eff = EffectData()
     eff:SetOrigin(pos)
     eff:SetScale(1.0)
     util.Effect('Explosion', eff)
-    if owner and IsValid(owner) then
-        owner:EmitSound('BaseExplosionEffect.Sound', 120, math.Rand(95, 105))
-    end
+    sound.Play('BaseExplosionEffect.Sound', pos, 120, math.Rand(95, 105), 1)
 end

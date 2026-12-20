@@ -24,24 +24,7 @@ function SWEP:GrenadeFire()
     self:SetXrayGrenades(math.max(0, (self:GetXrayGrenades() or 1) - 1))
     self:EmitWeaponSound('grenshoot', 1.0)
     self:SetState('GrenadeFire', 0.55)
-
-    local src = owner:GetShootPos()
-    local dir = owner:GetAimVector()
-    local speed = def.speed or 2200
-    local tr = util.TraceLine({
-        start = src,
-        endpos = src + dir * 12000,
-        filter = owner,
-        mask = MASK_SHOT,
-    })
-    local dist = src:Distance(tr.HitPos)
-    local travel = math.Clamp(dist / speed, 0.04, 3.0)
-    local hitPos = tr.HitPos
-    local weapon = self
-    timer.Simple(travel, function()
-        if not IsValid(owner) then return end
-        XRAY_WEAPONS.Server.ExplodeGrenade(weapon, owner, hitPos, def)
-    end)
+    XRAY_WEAPONS.Server.SpawnVogProjectile(self, owner, def)
 end
 
 function SWEP:GrenadeReload()

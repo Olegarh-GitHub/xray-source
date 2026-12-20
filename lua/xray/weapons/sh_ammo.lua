@@ -25,9 +25,12 @@ XRAY_WEAPONS.GrenadeDefs = {
         name = 'VOG-25',
         section = 'ammo_vog-25',
         itemClass = 'xray_vog25',
+        -- OLR: grenade_vel = 76 m/s, gravity 9.8 m/s^2, blast_r = 5 m.
+        speed = 76 * 39.37,
+        gravity = 9.8 * 39.37,
+        fuse = 6,
         damage = 120,
-        radius = 220,
-        speed = 2200,
+        radius = 5 * 39.37,
     },
 }
 
