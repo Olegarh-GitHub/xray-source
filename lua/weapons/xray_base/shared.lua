@@ -83,6 +83,18 @@ SWEP.Config = {
         angles = { 0, 0, 0 }, -- extra camera-space pitch/yaw/roll in degrees
     },
 
+    -- Third-person world model attached to the owner's right hand. The ported
+    -- OLR AK-74 model keeps X-Ray axes (+X right, +Y forward, +Z up) while
+    -- Source expects +X forward, so yaw -90 aligns the barrel with the hand
+    -- attachment forward. offset is {right, up, forward} in metres along the
+    -- attachment axes.
+    worldmodel = {
+        attachment = "anim_attachment_RH",
+        bone = "ValveBiped.Bip01_R_Hand",
+        offset = { 0, 0, 0 },
+        angles = { 0, -90, 0 },
+    },
+
     defaultAttachments = 0,
     attachments = {
         scope = true,
@@ -593,6 +605,68 @@ end
 -- X-Ray hides the HUD weapon while the optical scope overlay is active.
 function SWEP:PreDrawViewModel(vm, weapon, ply)
     if self.XrayScopeActive then return true end
+end
+
+-- World-space transform of the held world model: right-hand attachment of the
+-- owner plus Config.worldmodel offset/angles (overridable from the editor).
+function SWEP:GetWorldModelTransform(owner)
+    if not IsValid(owner) then return nil end
+    local cfg = self.Config.worldmodel or {}
+    local pos, ang
+    local att = owner:LookupAttachment(cfg.attachment or "anim_attachment_RH")
+    if att and att > 0 then
+        local data = owner:GetAttachment(att)
+        if data then
+            pos, ang = data.Pos, data.Ang
+        end
+    end
+    if not pos then
+        local bone = owner:LookupBone(cfg.bone or "ValveBiped.Bip01_R_Hand")
+        if bone then
+            pos, ang = owner:GetBonePosition(bone)
+        end
+    end
+    if not pos or not ang then return nil end
+
+    local baseOff = cfg.offset or { 0, 0, 0 }
+    local baseAng = cfg.angles or { 0, -90, 0 }
+    local S = CLIENT and XRAY_WEAPONS.Client and XRAY_WEAPONS.Client.Settings or nil
+    local offR = S and S.Value('wm_offset_r', baseOff[1] or 0) or (baseOff[1] or 0)
+    local offU = S and S.Value('wm_offset_u', baseOff[2] or 0) or (baseOff[2] or 0)
+    local offF = S and S.Value('wm_offset_f', baseOff[3] or 0) or (baseOff[3] or 0)
+    local angP = S and S.Value('wm_angle_p', baseAng[1] or 0) or (baseAng[1] or 0)
+    local angY = S and S.Value('wm_angle_y', baseAng[2] or -90) or (baseAng[2] or -90)
+    local angR = S and S.Value('wm_angle_r', baseAng[3] or 0) or (baseAng[3] or 0)
+
+    local units = XRAY_WEAPONS.UnitsPerMetre
+    local outPos = pos
+        + ang:Right() * (offR * units)
+        + ang:Up() * (offU * units)
+        + ang:Forward() * (offF * units)
+    local outAng = ang + Angle(angP, angY, angR)
+    return outPos, outAng
+end
+
+function SWEP:DrawWorldModel(flags)
+    local owner = self:GetOwner()
+    local pos, ang
+    if IsValid(owner) then
+        pos, ang = self:GetWorldModelTransform(owner)
+    end
+    if pos then
+        self:SetRenderOrigin(pos)
+        self:SetRenderAngles(ang)
+    else
+        -- Dropped / world pickup: clear the override left by the held state so
+        -- the model renders at the entity's own origin.
+        self:SetRenderOrigin(nil)
+        self:SetRenderAngles(nil)
+    end
+    self:DrawModel(flags)
+end
+
+function SWEP:DrawWorldModelTranslucent(flags)
+    self:DrawWorldModel(flags)
 end
 
 function SWEP:DrawHUD()

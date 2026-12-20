@@ -95,6 +95,16 @@ SWEP.Config = {
         offset = { 0.04, -0.03, -0.02 },
         angles = { 0, 0, 0 },
     },
+    -- OLR 2.5 w_ak74.ltx: position = -0.026,-0.172,0 (metres, X right,
+    -- Y up, Z forward relative to the hand), orientation = 0,0,0. The ported
+    -- mdl keeps +Y forward, so yaw -90 aligns it with the Source hand
+    -- attachment.
+    worldmodel = {
+        attachment = "anim_attachment_RH",
+        bone = "ValveBiped.Bip01_R_Hand",
+        offset = { -0.026, -0.172, 0 },
+        angles = { 0, -90, 0 },
+    },
     hint = "ЛКМ огонь  ПКМ прицел  R перезарядка/ГП  T режим/ГП  N патроны  K оптика  L глушитель  O подствольник",
 
     defaultAttachments = 0,

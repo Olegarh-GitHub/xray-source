@@ -38,6 +38,13 @@ local SCHEMA = {
     { id = 'recoil_view_back', label = 'Отъезд назад за выстрел, юниты', default = 1.2, min = 0, max = 8, dec = 2 },
     { id = 'recoil_view_recover', label = 'Скорость возврата', default = 14, min = 1, max = 40, dec = 1 },
 
+    { section = 'Модель в руках (третье лицо)', id = 'wm_offset_r', label = 'Смещение вправо, м', default = -0.026, min = -0.5, max = 0.5, dec = 4 },
+    { id = 'wm_offset_u', label = 'Смещение вверх, м', default = -0.172, min = -0.5, max = 0.5, dec = 4 },
+    { id = 'wm_offset_f', label = 'Смещение вперёд, м', default = 0, min = -0.5, max = 0.5, dec = 4 },
+    { id = 'wm_angle_p', label = 'Наклон (pitch), °', default = 0, min = -180, max = 180, dec = 2 },
+    { id = 'wm_angle_y', label = 'Поворот (yaw), °', default = -90, min = -180, max = 180, dec = 2 },
+    { id = 'wm_angle_r', label = 'Крен (roll), °', default = 0, min = -180, max = 180, dec = 2 },
+
     { section = 'HUD', id = 'hud_iron_opacity', label = 'Прозрачность прицела (мушка)', default = 1.0, min = 0, max = 1, dec = 2 },
     { id = 'hud_scope_opacity', label = 'Прозрачность оптики', default = 1.0, min = 0, max = 1, dec = 2 },
     { id = 'hud_hint_time', label = 'Время подсказки, с (0 — скрыть)', default = 9, min = 0, max = 30, dec = 0 },
