@@ -18,7 +18,7 @@ function XRAY_WEAPONS.EffectiveStats(config, mask, ammoDef)
         silenced = false,
         flash = true,
         lightRange = (config.light and config.light.range) or 5,
-        sound = config.sounds and config.sounds.shoot or nil,
+        sound = XRAY_WEAPONS.ResolveSound(config, 'shoot'),
         automaticAllowed = true,
     }
     if XRAY_WEAPONS.HasAttachment(mask, 'silencer') then
@@ -29,7 +29,7 @@ function XRAY_WEAPONS.EffectiveStats(config, mask, ammoDef)
         stats.bulletSpeed = sil.bulletSpeed or stats.bulletSpeed
         stats.fireDistance = sil.fireDistance or stats.fireDistance
         stats.lightRange = (config.silencerLight and config.silencerLight.range) or 0
-        stats.sound = (config.sounds and config.sounds.silenced) or stats.sound
+        stats.sound = XRAY_WEAPONS.ResolveSound(config, 'silenced') or stats.sound
     end
     if ammoDef then
         stats.hitPower = stats.hitPower * (ammoDef.k_hit or 1)

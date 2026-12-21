@@ -30,6 +30,19 @@ if CLIENT then
     end
 end
 
+-- Resolve a sound key from Config.sounds first, then from the configured
+-- soundProfile table. Supports weapon configs that only set soundProfile.
+function XRAY_WEAPONS.ResolveSound(config, key)
+    if not config then return nil end
+    local own = config.sounds
+    local path = own and own[key]
+    if path and path ~= '' then return path end
+    local profile = config.soundProfile or config.profile
+    local set = profile and XRAY_WEAPONS.Sounds[profile]
+    if not set then return nil end
+    return set[key]
+end
+
 -- SWEP:GetSound(key) lives on the base SWEP; this helper is for external callers.
 function XRAY_WEAPONS.SoundFor(profile, key)
     local set = XRAY_WEAPONS.Sounds[profile]

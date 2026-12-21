@@ -186,9 +186,7 @@ function SWEP:GetAmmoDef()
 end
 
 function SWEP:GetSound(key)
-    local set = XRAY_WEAPONS.Sounds[self.Config.soundProfile or self.Config.profile]
-    if not set then return "" end
-    return set[key] or ""
+    return XRAY_WEAPONS.ResolveSound(self.Config, key) or ""
 end
 
 function SWEP:EmitWeaponSound(key, volume, pitch)

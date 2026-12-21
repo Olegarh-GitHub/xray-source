@@ -149,6 +149,7 @@ hook.Add('PostDrawViewModel', 'XrayWeapons.MuzzleFlashes', function(vm, ply, wea
 end)
 
 function Effects.MuzzleFlash(weapon, stats, worldPos)
+    if stats and stats.flash == false then return end
     local pos = worldPos or getMuzzleWorldPos(weapon, stats)
     if not pos then return end
     local silenced = stats and stats.silenced
@@ -166,8 +167,10 @@ function Effects.Shot(weapon, stats)
     if not CLIENT then return end
     local worldPos = getMuzzleWorldPos(weapon, stats)
     Effects.MuzzleLight(weapon, stats, worldPos)
-    Effects.MuzzleFlash(weapon, stats, worldPos)
-    if stats and not stats.silenced then
-        Effects.EjectCasing(weapon)
+    -- X-Ray suppresses the muzzle flash with a silencer (stats.flash) but
+    -- still ejects casings; Flash state must not gate casing ejection.
+    if not stats or stats.flash ~= false then
+        Effects.MuzzleFlash(weapon, stats, worldPos)
     end
+    Effects.EjectCasing(weapon)
 end
