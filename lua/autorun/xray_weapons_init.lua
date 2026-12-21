@@ -99,6 +99,14 @@ if CLIENT then
         end
     end)
 else
+    hook.Add('PlayerDeath', 'XrayWeapons.CancelStates', function(ply)
+        if not IsValid(ply) then return end
+        local wep = ply:GetActiveWeapon()
+        if IsValid(wep) and wep.OnXrayOwnerDied then
+            wep:OnXrayOwnerDied()
+        end
+    end)
+
     net.Receive('xray_weapons_cmd', function(len, ply)
         local cmd = net.ReadString()
         local a = net.ReadString()

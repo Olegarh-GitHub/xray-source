@@ -18,7 +18,8 @@ function SWEP:OnStateFinished(stateName)
         return
     elseif stateName == 'Fire' or stateName == 'GrenadeFire' then
         if SERVER and stateName == 'Fire' and self:Clip1() <= 0 and not self:GetXrayJammed() then
-            if self:HasReserveAmmo() then
+            local owner = self:GetOwner()
+            if IsValid(owner) and (not owner.IsPlayer or owner:Alive()) and self:HasReserveAmmo() then
                 self:StartReload()
                 return
             end
@@ -141,6 +142,7 @@ function SWEP:StartReload()
     if self:Clip1() >= cap and not jammed then return end
     local owner = self:GetOwner()
     if not IsValid(owner) then return end
+    if owner:IsPlayer() and (not owner:Alive() or owner:GetActiveWeapon() ~= self) then return end
     local reloadIdx = self:ChooseReloadAmmo(owner)
     local list = self.Config.ammoTypes or {}
     local key = list[reloadIdx] or list[1]

@@ -282,6 +282,15 @@ function SWEP:Deploy()
     return true
 end
 
+-- Cancel pending state timers and trigger latches. Used when the weapon stops
+-- being the active held weapon (holster/drop/owner change/owner death/remove).
+function SWEP:CancelStateTimers()
+    self.XrayStateToken = (self.XrayStateToken or 0) + 1
+    self.XrayReloadAmmoType = nil
+    self.XrayTriggerDown = false
+    self.XrayPressConsumed = false
+end
+
 function SWEP:Holster(nextWep)
     if CLIENT then
         XRAY_WEAPONS.Client.Scope.Reset(self, self:GetOwner(), true)
@@ -289,9 +298,8 @@ function SWEP:Holster(nextWep)
         self.XrayWantAim = false
     end
     if SERVER then
-        self.XrayTriggerDown = false
-        self.XrayPressConsumed = false
-        if XRAY_WEAPONS.FireBlocked[self:GetStateId()] then
+        self:CancelStateTimers()
+        if self:GetStateId() ~= XRAY_WEAPONS.State.Idle then
             self:SetState('Idle')
         end
         self:EmitWeaponSound('holster', 0.8)
@@ -300,9 +308,31 @@ function SWEP:Holster(nextWep)
 end
 
 function SWEP:OnRemove()
+    if SERVER then self:CancelStateTimers() end
     if CLIENT then
         XRAY_WEAPONS.Client.Scope.Reset(self, self:GetOwner(), true)
         XRAY_WEAPONS.Client.Recoil.Reset(self, self:GetOwner(), true)
+    end
+end
+
+function SWEP:OnDrop()
+    if SERVER then self:CancelStateTimers() end
+end
+
+function SWEP:OwnerChanged()
+    if SERVER then
+        self:CancelStateTimers()
+        if self:GetStateId() ~= XRAY_WEAPONS.State.Idle then
+            self:SetState('Idle')
+        end
+    end
+end
+
+function SWEP:OnXrayOwnerDied()
+    if not SERVER then return end
+    self:CancelStateTimers()
+    if self:GetStateId() ~= XRAY_WEAPONS.State.Idle then
+        self:SetState('Idle')
     end
 end
 
@@ -331,6 +361,9 @@ function SWEP:SetState(name, duration)
             timer.Simple(duration, function()
                 if not IsValid(self) or self.XrayStateToken ~= token then return end
                 if self:GetXrayState() ~= id then return end
+                local owner = self:GetOwner()
+                if not IsValid(owner) then return end
+                if owner:IsPlayer() and not owner:Alive() then return end
                 self:OnStateFinished(XRAY_WEAPONS.StateById(id))
             end)
         end
