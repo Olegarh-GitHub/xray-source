@@ -95,6 +95,20 @@ def copy_materials():
         vmt = vmt.replace('models/act/', 'models/%s/' % MODEL_SUBDIR)
         vmt = vmt.replace('models/wpn/', 'models/%s/' % MODEL_SUBDIR)
         (dst / (name + '.vmt')).write_text(vmt, encoding='utf-8')
+    # The OLR glove VMT uses $normalmapalphaenvmapmask with an all-255 bump
+    # alpha, which turns into a bright envmap glare. Keep the matte override
+    # deterministic so rebuilding assets does not reintroduce the glow.
+    (dst / 'act_arm_perchatka.vmt').write_text(
+        '"VertexLitGeneric"\n{\n'
+        '    "$basetexture" "models/%s/act_arm_perchatka"\n'
+        '    "$bumpmap" "models/%s/act_arm_perchatka_bump"\n'
+        '    "$surfaceprop" "flesh"\n'
+        '    "$model" "1"\n\n'
+        '    "$phong" "1"\n'
+        '    "$phongboost" "0.3"\n'
+        '    "$phongexponent" "6"\n'
+        '    "$phongfresnelranges" "[0.1 0.25 0.5]"\n'
+        '}\n' % (MODEL_SUBDIR, MODEL_SUBDIR), encoding='utf-8')
     print('materials ->', dst)
 
 
