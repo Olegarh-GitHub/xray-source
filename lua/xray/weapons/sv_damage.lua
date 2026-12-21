@@ -9,12 +9,15 @@ XRAY_WEAPONS.Server = Server
 function Server.BuildBullet(weapon, owner, stats, ammoDef)
     local cfg = weapon.Config or {}
     local eyeAng = owner:EyeAngles()
-    local forward = eyeAng:Forward()
-    if owner.GetAimVector then
-        forward = owner:GetAimVector()
-    end
-    local right = eyeAng:Right()
-    local up = eyeAng:Up()
+    -- Apply the server-authoritative camera recoil offset so the shot matches
+    -- the camera pose shown by CalcView on the client.
+    local recoilP, recoilY = 0, 0
+    local R = XRAY_WEAPONS.Recoil
+    if R and R.GetOffset then recoilP, recoilY = R.GetOffset(weapon) end
+    local aimAng = Angle(eyeAng.p + recoilP, eyeAng.y + recoilY, eyeAng.r)
+    local forward = aimAng:Forward()
+    local right = aimAng:Right()
+    local up = aimAng:Up()
 
     local condition = weapon.GetXrayCondition and weapon:GetXrayCondition() or 1
     local aiming = false

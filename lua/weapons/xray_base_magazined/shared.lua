@@ -121,6 +121,7 @@ function SWEP:TryTriggerFire(isPress)
     self:SetState('Fire', interval + 0.12)
     local bullet = XRAY_WEAPONS.Server.BuildBullet(self, owner, stats, ammoDef)
     owner:FireBullets(bullet)
+    if XRAY_WEAPONS.Recoil then XRAY_WEAPONS.Recoil.Shot(self) end
     self:SetXrayShotSeq((self:GetXrayShotSeq() or 0) + 1)
     hook.Run('XrayWeaponFired', self, owner, bullet, stats)
     return true

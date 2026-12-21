@@ -12,13 +12,13 @@ local SHARED_MODULES = {
     'xray/weapons/sh_attachments.lua',
     'xray/weapons/sh_sounds.lua',
     'xray/weapons/sh_animations.lua',
+    'xray/weapons/cl_recoil.lua',
 }
 
 local CLIENT_MODULES = {
     'xray/weapons/cl_settings.lua',
     'xray/weapons/cl_inertion.lua',
     'xray/weapons/cl_bobbing.lua',
-    'xray/weapons/cl_recoil.lua',
     'xray/weapons/cl_scope.lua',
     'xray/weapons/cl_effects.lua',
 }

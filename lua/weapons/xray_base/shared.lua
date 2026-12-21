@@ -155,6 +155,8 @@ function SWEP:SetupDataTables()
     self:NetworkVar("Int", 5, "XrayShotSeq")
     self:NetworkVar("Int", 6, "XrayLoadedAmmo")
     self:NetworkVar("Float", 0, "XrayCondition")
+    self:NetworkVar("Float", 1, "XrayRecoilP")
+    self:NetworkVar("Float", 2, "XrayRecoilY")
     self:NetworkVar("Bool", 0, "XrayJammed")
 end
 
@@ -302,13 +304,17 @@ function SWEP:Holster(nextWep)
         if self:GetStateId() ~= XRAY_WEAPONS.State.Idle then
             self:SetState('Idle')
         end
+        if XRAY_WEAPONS.Recoil then XRAY_WEAPONS.Recoil.Reset(self, self:GetOwner(), true) end
         self:EmitWeaponSound('holster', 0.8)
     end
     return true
 end
 
 function SWEP:OnRemove()
-    if SERVER then self:CancelStateTimers() end
+    if SERVER then
+        self:CancelStateTimers()
+        if XRAY_WEAPONS.Recoil then XRAY_WEAPONS.Recoil.Reset(self, self:GetOwner(), true) end
+    end
     if CLIENT then
         XRAY_WEAPONS.Client.Scope.Reset(self, self:GetOwner(), true)
         XRAY_WEAPONS.Client.Recoil.Reset(self, self:GetOwner(), true)
@@ -768,8 +774,9 @@ function SWEP:Think()
         if self.XrayLastShotSeqSeen == nil then
             self.XrayLastShotSeqSeen = shotSeq
         elseif shotSeq ~= self.XrayLastShotSeqSeen then
+            local delta = shotSeq - self.XrayLastShotSeqSeen
             self.XrayLastShotSeqSeen = shotSeq
-            self:OnShotClient()
+            self:OnShotClient(delta)
         end
         self:UpdateClientBodygroups()
     elseif SERVER and owner:IsPlayer() then
@@ -797,6 +804,7 @@ function SWEP:Think()
             self.XrayAngVel = mag / math.max(dt, 0.001)
         end
         self.XrayLastEyeAng = ea
+        if XRAY_WEAPONS.Recoil then XRAY_WEAPONS.Recoil.Apply(self, owner, dt) end
     end
     self:UpdateWorldBodygroups()
 
@@ -820,16 +828,20 @@ function SWEP:Think()
     end
 end
 
-function SWEP:OnShotClient()
+function SWEP:OnShotClient(delta)
     if not CLIENT then return end
     local S = XRAY_WEAPONS.State
     local cfg = self.Config or {}
     self.XrayLocalState = S.Fire
     local ammoDef = self:GetLoadedAmmoDef()
     local stats = XRAY_WEAPONS.EffectiveStats(cfg, self:GetAttachmentMask(), ammoDef)
-    local burst = (self.XrayRecoil and self.XrayRecoil.burst) or 0
-    XRAY_WEAPONS.Client.Recoil.Shot(self, burst)
-    XRAY_WEAPONS.Client.Effects.Shot(self, stats)
+    -- If several shots happened between network updates, replay every event
+    -- for the recoil/view kick instead of collapsing them into one.
+    local steps = math.Clamp(delta or 1, 1, 8)
+    for _ = 1, steps do
+        XRAY_WEAPONS.Client.Recoil.ViewShot(self)
+        XRAY_WEAPONS.Client.Effects.Shot(self, stats)
+    end
 end
 
 function SWEP:Reload()
