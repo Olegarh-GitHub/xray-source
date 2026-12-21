@@ -1,13 +1,12 @@
 AddCSLuaFile()
 
--- Client-side casing prop. PhysicsSounds=false disables the loud default
--- engine impact sound; PhysicsCollide plays a quiet, rate-limited tick.
+-- Client-side casing prop. SENTs do not emit the prop_physics material impact
+-- sound; PhysicsCollide supplies a quiet, rate-limited tick instead.
 ENT.Type = "anim"
 ENT.Base = "base_anim"
 ENT.PrintName = "X-Ray Casing"
 ENT.Spawnable = false
 ENT.AdminSpawnable = false
-ENT.PhysicsSounds = false
 
 function ENT:Initialize()
     if not CLIENT then return end

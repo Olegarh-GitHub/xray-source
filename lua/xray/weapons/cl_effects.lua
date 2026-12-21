@@ -61,12 +61,14 @@ local function pruneCasings()
     end
     local count = 0
     for _ in pairs(XRAY_WEAPONS.Client.Casings) do count = count + 1 end
-    if count > CASING_GLOBAL_CAP then
+    -- Keep room for the casing that is about to be created, so the table
+    -- never grows past CASING_GLOBAL_CAP even when it is already full.
+    if count >= CASING_GLOBAL_CAP then
         for c, _ in pairs(XRAY_WEAPONS.Client.Casings) do
             if IsValid(c) then c:Remove() end
             XRAY_WEAPONS.Client.Casings[c] = nil
             count = count - 1
-            if count <= CASING_GLOBAL_CAP then break end
+            if count < CASING_GLOBAL_CAP then break end
         end
     end
 end
@@ -110,7 +112,9 @@ function Effects.EjectCasing(weapon)
     local pos = localToWorld(weapon, localPos)
     if not pos then return end
 
-    local ent = ents.Create('xray_casing')
+    -- Explicit clientside creation: this entity exists only on the shooter's
+    -- client and must never be networked or created by the server.
+    local ent = ents.CreateClientside('xray_casing')
     if not IsValid(ent) then return end
     ent:SetPos(pos)
     ent:SetAngles(AngleRand())
