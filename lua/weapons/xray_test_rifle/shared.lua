@@ -124,6 +124,7 @@ SWEP.Config = {
     ammoTypes = { '5.45x39_fmj', '5.45x39_ap' },
     defaultAmmo = 1,
     startingReserveAmmo = 90,
+    startingAmmo = { xray_545_ap = 30 },
     startingGrenades = 2,
     maxGrenades = 2,
     grenadeFireDelay = 1.0,
@@ -155,13 +156,4 @@ SWEP.Config = {
 
 if CLIENT then
     SWEP.WepSelectIcon = surface.GetTextureID("vgui/entities/xray_test_rifle")
-end
-
-function SWEP:Equip(owner)
-    XRAY_WEAPONS.BaseSWEP.Equip(self, owner)
-    if SERVER and IsValid(owner) then
-        if owner:GetAmmoCount('xray_545_ap') == 0 then
-            owner:GiveAmmo(30, 'xray_545_ap')
-        end
-    end
 end

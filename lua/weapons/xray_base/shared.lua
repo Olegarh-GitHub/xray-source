@@ -153,6 +153,7 @@ function SWEP:SetupDataTables()
     self:NetworkVar("Int", 3, "XrayAmmoType")
     self:NetworkVar("Int", 4, "XrayGrenades")
     self:NetworkVar("Int", 5, "XrayShotSeq")
+    self:NetworkVar("Int", 6, "XrayLoadedAmmo")
     self:NetworkVar("Float", 0, "XrayCondition")
     self:NetworkVar("Bool", 0, "XrayJammed")
 end
@@ -178,9 +179,18 @@ function SWEP:GetAttachmentMask()
     return self:GetXrayAttach() or 0
 end
 
+-- Selected ammo type: what the next reload (from an empty magazine) loads.
 function SWEP:GetAmmoDef()
     local list = self.Config.ammoTypes or {}
     local idx = self:GetXrayAmmoType() or 1
+    local key = list[idx] or list[1]
+    return XRAY_WEAPONS.AmmoDefs[key], key
+end
+
+-- Loaded ammo type: what is actually chambered in the current magazine.
+function SWEP:GetLoadedAmmoDef()
+    local list = self.Config.ammoTypes or {}
+    local idx = self:GetXrayLoadedAmmo() or self:GetXrayAmmoType() or 1
     local key = list[idx] or list[1]
     return XRAY_WEAPONS.AmmoDefs[key], key
 end
@@ -206,6 +216,7 @@ function SWEP:Initialize()
         self:SetXrayAttach(self.Config.defaultAttachments or 0)
         self:SetXrayMode(self.Config.defaultMode or 1)
         self:SetXrayAmmoType(self.Config.defaultAmmo or 1)
+        self:SetXrayLoadedAmmo(self.Config.defaultAmmo or 1)
         self:SetXrayGrenades(0)
         self:SetXrayCondition(1.0)
         self:SetXrayJammed(false)
@@ -229,15 +240,30 @@ function SWEP:Initialize()
 end
 
 function SWEP:Equip(owner)
-    if SERVER and IsValid(owner) and self.Primary.Ammo then
+    if not SERVER or not IsValid(owner) then return end
+    -- Starting supply is granted once per player entity and weapon class;
+    -- dropping and picking the same weapon up again must not create ammo.
+    owner.XraySupplyGiven = owner.XraySupplyGiven or {}
+    local key = self:GetClass()
+    if owner.XraySupplyGiven[key] then return end
+    owner.XraySupplyGiven[key] = true
+    if self.Primary.Ammo then
         local reserve = self.Config.startingReserveAmmo or 90
-        if owner:GetAmmoCount(self.Primary.Ammo) == 0 then
+        if reserve > 0 and owner:GetAmmoCount(self.Primary.Ammo) == 0 then
             owner:GiveAmmo(reserve, self.Primary.Ammo)
         end
-        local startG = self.Config.startingGrenades or 0
-        if startG > 0 and XRAY_WEAPONS.GetGrenadeReserve(owner) == 0 then
-            XRAY_WEAPONS.AddGrenadeReserve(owner, startG)
+    end
+    local extra = self.Config.startingAmmo
+    if type(extra) == 'table' then
+        for ammoType, amount in pairs(extra) do
+            if (amount or 0) > 0 and owner:GetAmmoCount(ammoType) == 0 then
+                owner:GiveAmmo(amount, ammoType)
+            end
         end
+    end
+    local startG = self.Config.startingGrenades or 0
+    if startG > 0 and XRAY_WEAPONS.GetGrenadeReserve(owner) == 0 then
+        XRAY_WEAPONS.AddGrenadeReserve(owner, startG)
     end
 end
 
@@ -766,7 +792,7 @@ function SWEP:OnShotClient()
     local S = XRAY_WEAPONS.State
     local cfg = self.Config or {}
     self.XrayLocalState = S.Fire
-    local ammoDef = self:GetAmmoDef()
+    local ammoDef = self:GetLoadedAmmoDef()
     local stats = XRAY_WEAPONS.EffectiveStats(cfg, self:GetAttachmentMask(), ammoDef)
     local burst = (self.XrayRecoil and self.XrayRecoil.burst) or 0
     XRAY_WEAPONS.Client.Recoil.Shot(self, burst)
@@ -799,6 +825,7 @@ function SWEP:GetWeaponState()
         state = self:GetStateName(),
         ammo = self:Clip1(),
         ammoType = self:GetXrayAmmoType(),
+        loadedAmmo = self:GetXrayLoadedAmmo(),
         attachments = self:GetXrayAttach(),
         fireMode = self:GetXrayMode(),
         grenades = self:GetXrayGrenades(),
@@ -812,6 +839,11 @@ function SWEP:RestoreWeaponState(tbl)
     if tbl.state then self:SetState(tbl.state) end
     if tbl.ammo then self:SetClip1(tbl.ammo) end
     if tbl.ammoType then self:SetXrayAmmoType(tbl.ammoType) end
+    if tbl.loadedAmmo then
+        self:SetXrayLoadedAmmo(tbl.loadedAmmo)
+    elseif tbl.ammoType then
+        self:SetXrayLoadedAmmo(tbl.ammoType)
+    end
     if tbl.attachments then self:SetXrayAttach(tbl.attachments) end
     if tbl.fireMode then self:SetXrayMode(tbl.fireMode) end
     if tbl.grenades then self:SetXrayGrenades(tbl.grenades) end

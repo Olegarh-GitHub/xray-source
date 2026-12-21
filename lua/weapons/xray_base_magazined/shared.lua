@@ -18,9 +18,7 @@ function SWEP:OnStateFinished(stateName)
         return
     elseif stateName == 'Fire' or stateName == 'GrenadeFire' then
         if SERVER and stateName == 'Fire' and self:Clip1() <= 0 and not self:GetXrayJammed() then
-            local ammoDef = self:GetAmmoDef()
-            local owner = self:GetOwner()
-            if IsValid(owner) and ammoDef and owner:GetAmmoCount(ammoDef.ammoType) > 0 then
+            if self:HasReserveAmmo() then
                 self:StartReload()
                 return
             end
@@ -35,10 +33,34 @@ function SWEP:OnStateFinished(stateName)
     XRAY_WEAPONS.BaseSWEP.OnStateFinished(self, stateName)
 end
 
+-- Picks which ammo type a reload will use:
+--  * partial magazine -> top up with the type already loaded (no mixing);
+--  * empty magazine -> selected type if its reserve exists, otherwise the
+--    loaded type; the stored reload type keeps N presses during the animation
+--    from changing what is actually pulled from the reserve.
+function SWEP:ChooseReloadAmmo(owner)
+    local list = self.Config.ammoTypes or {}
+    if #list < 2 then return self:GetXrayAmmoType() or 1 end
+    local selected = self:GetXrayAmmoType() or 1
+    local loaded = self:GetXrayLoadedAmmo() or selected
+    local function hasReserve(idx)
+        local key = list[idx]
+        local def = key and XRAY_WEAPONS.AmmoDefs[key]
+        return def ~= nil and owner:GetAmmoCount(def.ammoType) > 0
+    end
+    if self:Clip1() > 0 then return loaded end
+    if hasReserve(selected) then return selected end
+    if hasReserve(loaded) then return loaded end
+    return selected
+end
+
 function SWEP:HasReserveAmmo()
     local owner = self:GetOwner()
     if not IsValid(owner) then return false end
-    local def = self:GetAmmoDef()
+    local list = self.Config.ammoTypes or {}
+    local idx = self:ChooseReloadAmmo(owner)
+    local key = list[idx] or list[1]
+    local def = key and XRAY_WEAPONS.AmmoDefs[key]
     if not def then return false end
     return owner:GetAmmoCount(def.ammoType) > 0
 end
@@ -79,7 +101,7 @@ function SWEP:TryTriggerFire(isPress)
     self:SetNextPrimaryFire(CurTime() + interval)
     self:TakePrimaryAmmo(1)
 
-    local ammoDef = self:GetAmmoDef()
+    local ammoDef = self:GetLoadedAmmoDef()
     local stats = XRAY_WEAPONS.EffectiveStats(cfg, self:GetAttachmentMask(), ammoDef)
 
     XRAY_WEAPONS.Server.ApplyCondition(self)
@@ -119,12 +141,16 @@ function SWEP:StartReload()
     if self:Clip1() >= cap and not jammed then return end
     local owner = self:GetOwner()
     if not IsValid(owner) then return end
-    local def = self:GetAmmoDef()
+    local reloadIdx = self:ChooseReloadAmmo(owner)
+    local list = self.Config.ammoTypes or {}
+    local key = list[reloadIdx] or list[1]
+    local def = key and XRAY_WEAPONS.AmmoDefs[key]
     if not def then return end
     if not jammed and owner:GetAmmoCount(def.ammoType) <= 0 then return end
 
     local seq = self:SelectAnim('reload')
     local dur = XRAY_WEAPONS.AnimDuration(self.Config.animProfile, seq, 1.8)
+    self.XrayReloadAmmoType = reloadIdx
     self:SetState('Reload', dur)
     self:EmitWeaponSound('reload', 0.7)
     hook.Run('XrayWeaponReloadStarted', self, owner)
@@ -134,8 +160,12 @@ function SWEP:FinishReload()
     if not SERVER then return end
     if self:GetXrayJammed() then self:SetXrayJammed(false) end
     local owner = self:GetOwner()
+    local reloadIdx = self.XrayReloadAmmoType or self:GetXrayAmmoType() or 1
+    self.XrayReloadAmmoType = nil
     if IsValid(owner) then
-        local def = self:GetAmmoDef()
+        local list = self.Config.ammoTypes or {}
+        local key = list[reloadIdx] or list[1]
+        local def = key and XRAY_WEAPONS.AmmoDefs[key]
         local cap = self.Primary.ClipSize or self.Config.clipSize or 30
         local cur = self:Clip1()
         local need = cap - cur
@@ -145,6 +175,7 @@ function SWEP:FinishReload()
             if take > 0 then
                 owner:RemoveAmmo(take, def.ammoType)
                 self:SetClip1(cur + take)
+                self:SetXrayLoadedAmmo(reloadIdx)
             end
         end
     end
@@ -209,6 +240,8 @@ function SWEP:CycleAmmoType()
     if self:GetStateId() ~= XRAY_WEAPONS.State.Idle then return end
     local list = self.Config.ammoTypes or {}
     if #list < 2 then return end
+    -- Only the selected (next reload) type changes; rounds already in the
+    -- magazine keep their loaded type until the magazine is reloaded.
     local idx = self:GetXrayAmmoType() or 1
     local nextIdx = (idx % #list) + 1
     self:SetXrayAmmoType(nextIdx)
