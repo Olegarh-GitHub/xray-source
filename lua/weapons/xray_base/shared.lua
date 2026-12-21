@@ -720,8 +720,8 @@ function SWEP:DrawWorldModel(flags)
     else
         -- Dropped / world pickup: clear the override left by the held state so
         -- the model renders at the entity's own origin.
-        self:SetRenderOrigin(nil)
-        self:SetRenderAngles(nil)
+        self:SetRenderOrigin()
+        self:SetRenderAngles()
     end
     self:DrawModel(flags)
 end
