@@ -35,6 +35,24 @@ OLR_WEAPONS = GMOD / 'addons' / 'olr_weapons'
 OLR_PROPS = GMOD / 'addons' / 'olr_autoprops'
 MODEL_SUBDIR = 'olr/weapons'
 
+def build_casing_sound():
+    """Generate a soft, short brass tick for casing impacts."""
+    import numpy as np
+    sr = 44100
+    n = int(sr * 0.045)
+    t = np.arange(n) / sr
+    env = np.exp(-t * 110)
+    tone = np.sin(2 * np.pi * 2400 * t) * env * 0.12
+    rng = np.random.default_rng(7)
+    noise = rng.normal(0, 1, n) * np.exp(-t * 180) * 0.05
+    x = (tone + noise).astype(np.float32)
+    x[:40] *= np.linspace(0, 1, 40)
+    out = ADDON / 'sound' / 'xray_weapons' / 'ak74' / 'casing.wav'
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(str(out), x, sr, subtype='PCM_16')
+    print('casing sound ->', out)
+
+
 SOUNDS = {
     'draw': 'ak74_draw',
     'holster': 'generic_holster',
@@ -304,7 +322,7 @@ def build_casing():
     qc.write_text(
         '$modelname "%s/shell_545.mdl"\n'
         '$cdmaterials "models/%s/"\n'
-        '$surfaceprop "metal"\n'
+        '$surfaceprop "plastic"\n'
         '$contents "solid"\n'
         '$model "shell" "shell.smd"\n'
         '$sequence idle "shell.smd" fps 1\n'
@@ -338,7 +356,7 @@ def build_casing():
     (mat_dir / 'shell_545.vmt').write_text(
         '"VertexLitGeneric"\n{\n'
         '    "$basetexture" "models/%s/shell_545"\n'
-        '    "$surfaceprop" "metal"\n'
+        '    "$surfaceprop" "plastic"\n'
         '    "$model" "1"\n'
         '}\n' % MODEL_SUBDIR, encoding='utf-8')
     print('shell casing -> models/%s/shell_545.mdl' % MODEL_SUBDIR)
@@ -469,6 +487,7 @@ def main():
     validate()
     write_lua_animations(meta)
     build_casing()
+    build_casing_sound()
     build_icon()
     build_muzzle_flash()
     build_ammo_assets()

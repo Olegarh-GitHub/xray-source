@@ -8,6 +8,9 @@ XRAY_WEAPONS.Client.Effects = Effects
 local CASING_MODEL = 'models/olr/weapons/shell_545.mdl'
 local CASING_LIFETIME = 6.0
 local CASING_GLOBAL_CAP = 24
+local CASING_SOUND_COOLDOWN = 0.05
+local CASING_SOUND_PATH = 'xray_weapons/ak74/casing.wav'
+local lastCasingSound = 0
 XRAY_WEAPONS.Client.Casings = XRAY_WEAPONS.Client.Casings or {}
 local Flashes = {}
 local flashMaterial
@@ -88,6 +91,15 @@ function Effects.MuzzleLight(weapon, stats, worldPos)
     light.dietime = CurTime() + (lc.time or 0.06)
 end
 
+function Effects.CasingImpact(ent, data)
+    local now = CurTime()
+    local speed = (data and data.Speed) or 0
+    if speed < 12 or now - lastCasingSound < CASING_SOUND_COOLDOWN then return end
+    lastCasingSound = now
+    local vol = math.Clamp(speed / 220, 0.05, 0.28)
+    ent:EmitSound(CASING_SOUND_PATH, 45, math.Rand(104, 132), vol, CHAN_AUTO)
+end
+
 function Effects.EjectCasing(weapon)
     local owner = weapon:GetOwner()
     if not IsValid(owner) then return end
@@ -98,14 +110,11 @@ function Effects.EjectCasing(weapon)
     local pos = localToWorld(weapon, localPos)
     if not pos then return end
 
-    local ent = ents.CreateClientProp(CASING_MODEL)
+    local ent = ents.Create('xray_casing')
     if not IsValid(ent) then return end
-    ent:Spawn()
     ent:SetPos(pos)
     ent:SetAngles(AngleRand())
-    ent:SetCollisionGroup(COLLISION_GROUP_DEBRIS)
-    ent:SetMoveType(MOVETYPE_VPHYSICS)
-    ent:SetSolid(SOLID_VPHYSICS)
+    ent:Spawn()
 
     local ang = owner:EyeAngles()
     local vel = ang:Right() * math.Rand(45, 70) + ang:Up() * math.Rand(25, 45) + owner:GetVelocity()

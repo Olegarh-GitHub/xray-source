@@ -12,6 +12,7 @@ XRAY_WEAPONS.Sounds = {
         grenshoot = 'xray_weapons/ak74/grenshoot.wav',
         grenreload = 'xray_weapons/ak74/grenreload.wav',
         silenced = 'xray_weapons/ak74/silenced.wav',
+        casing = 'xray_weapons/ak74/casing.wav',
     },
 }
 
