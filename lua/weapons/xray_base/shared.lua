@@ -716,6 +716,14 @@ end
 
 function SWEP:DrawWorldModel(flags)
     local owner = self:GetOwner()
+    -- For the local player the hand-attached world model sits at the camera
+    -- and fills the view (especially with the scope FOV); let the engine's
+    -- normal first-person rules hide it unless third person is active, and
+    -- always hide it while the optical overlay is active.
+    if CLIENT and IsValid(owner) and owner == LocalPlayer()
+        and (self.XrayScopeActive or not owner:ShouldDrawLocalPlayer()) then
+        return
+    end
     local pos, ang
     if IsValid(owner) then
         pos, ang = self:GetWorldModelTransform(owner)
