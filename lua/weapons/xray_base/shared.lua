@@ -212,6 +212,8 @@ function SWEP:Initialize()
         self:SetXrayCondition(1.0)
         self:SetXrayJammed(false)
         self:SetXrayShotSeq(0)
+        self.XrayTriggerDown = false
+        self.XrayPressConsumed = false
         local clip = self.Primary.ClipSize or self.Config.clipSize or 30
         if self:Clip1() <= 0 then self:SetClip1(clip) end
     end
@@ -263,6 +265,8 @@ function SWEP:Holster(nextWep)
         self.XrayWantAim = false
     end
     if SERVER then
+        self.XrayTriggerDown = false
+        self.XrayPressConsumed = false
         if XRAY_WEAPONS.FireBlocked[self:GetStateId()] then
             self:SetState('Idle')
         end
@@ -345,7 +349,7 @@ end
 function SWEP:IsAutomaticMode()
     local modes = self.Config.modes or {}
     local m = modes[self:GetXrayMode() or 1]
-    return m == 'auto' or m == 'grenade'
+    return m == 'auto'
 end
 
 function SWEP:SelectAnim(key)
@@ -739,8 +743,23 @@ function SWEP:Think()
     end
     self:UpdateWorldBodygroups()
 
-    if SERVER and IsValid(owner) and owner:KeyDown(IN_ATTACK) and self:IsAutomaticMode() and self:CanFire() then
-        self:PrimaryAttack()
+    if SERVER and IsValid(owner) and owner:IsPlayer() and self.TryTriggerFire then
+        -- Single server-side source of truth for the trigger. The engine's
+        -- PrimaryAttack callback and client net messages cannot fire directly;
+        -- they only feed the same press/hold semantics.
+        local down = owner:KeyDown(IN_ATTACK) and true or false
+        if not down then
+            self.XrayTriggerDown = false
+            self.XrayPressConsumed = false
+        elseif not self.XrayTriggerDown then
+            if not self.XrayPressConsumed then
+                self.XrayPressConsumed = true
+                self:TryTriggerFire(true)
+            end
+            self.XrayTriggerDown = true
+        elseif self:IsAutomaticMode() and not self:IsGrenadeMode() then
+            self:TryTriggerFire(false)
+        end
     end
 end
 
@@ -766,7 +785,10 @@ function SWEP:GetNPCAdapter()
     local weapon = self
     return {
         CanFire = function() return weapon:CanFire() end,
-        FireOnce = function() if weapon.PrimaryAttack then weapon:PrimaryAttack() end end,
+        FireOnce = function()
+            if weapon.TryTriggerFire then return weapon:TryTriggerFire(true) end
+            if weapon.PrimaryAttack then weapon:PrimaryAttack() end
+        end,
         Reload = function() if weapon.Reload then weapon:Reload() end end,
         GetState = function() return weapon:GetStateName() end,
     }
@@ -818,7 +840,14 @@ function SWEP:HandleXrayCommand(cmd, a, b)
             self:SetXrayAttachment(a, on)
         end
     elseif cmd == 'attack' then
-        self:PrimaryAttack()
+        -- Network trigger request: accepted only on a real held trigger and
+        -- only once per press; rate/state/mode limits still apply.
+        local owner = self:GetOwner()
+        if IsValid(owner) and owner:KeyDown(IN_ATTACK) and self.TryTriggerFire
+            and not self.XrayPressConsumed then
+            self.XrayPressConsumed = true
+            self:TryTriggerFire(true)
+        end
     elseif cmd == 'reload' then
         self:Reload()
     elseif cmd == 'reset' then

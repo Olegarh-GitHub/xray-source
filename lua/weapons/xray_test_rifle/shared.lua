@@ -20,7 +20,7 @@ SWEP.DrawCrosshair = false
 SWEP.Primary.ClipSize = 30
 SWEP.Primary.DefaultClip = 30
 SWEP.Primary.Ammo = "xray_545_fmj"
-SWEP.Primary.Automatic = true
+SWEP.Primary.Automatic = false -- server Think drives auto fire
 
 SWEP.Config = {
     profile = "ak74",

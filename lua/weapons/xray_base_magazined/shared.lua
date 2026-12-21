@@ -54,31 +54,26 @@ function SWEP:HandleEmptyAttack()
     end
 end
 
-function SWEP:PrimaryAttack()
-    if CLIENT then
-        if self:CanFire() then
-            net.Start('xray_weapons_cmd')
-            net.WriteString('attack')
-            net.WriteString('')
-            net.WriteString('')
-            net.SendToServer()
-        end
-        return
-    end
-    if not SERVER then return end
-    if not self:CanFire() then return end
+-- Server-side fire decision. `isPress` is true only on the frame the trigger
+-- went down; repeated calls while held are auto fire and never repeat dry-fire
+-- or single/grenade shots.
+function SWEP:TryTriggerFire(isPress)
+    if not SERVER then return false end
+    if not isPress and (not self:IsAutomaticMode() or self:IsGrenadeMode()) then return false end
+    if not self:CanFire() then return false end
     if self:IsGrenadeMode() and self.GrenadeFire then
+        if not isPress then return false end
         self:GrenadeFire()
-        return
+        return true
     end
     local owner = self:GetOwner()
-    if not IsValid(owner) then return end
+    if not IsValid(owner) then return false end
     local cfg = self.Config
     local interval = 60 / (cfg.rpm or 600)
 
     if self:Clip1() <= 0 then
-        self:HandleEmptyAttack()
-        return
+        if isPress then self:HandleEmptyAttack() end
+        return false
     end
 
     self:SetNextPrimaryFire(CurTime() + interval)
@@ -92,7 +87,7 @@ function SWEP:PrimaryAttack()
         self:SetXrayJammed(true)
         self:SetState('Misfire', 0.25)
         self:EmitWeaponSound('empty', 0.5)
-        return
+        return true
     end
 
     local sndPath = stats.sound or self:GetSound('shoot')
@@ -105,6 +100,13 @@ function SWEP:PrimaryAttack()
     owner:FireBullets(bullet)
     self:SetXrayShotSeq((self:GetXrayShotSeq() or 0) + 1)
     hook.Run('XrayWeaponFired', self, owner, bullet, stats)
+    return true
+end
+
+-- Engine callback. Firing is decided only in the server Think trigger
+-- handler, which realises single/auto/grenade semantics from real input.
+function SWEP:PrimaryAttack()
+    return
 end
 
 function SWEP:StartReload()
