@@ -99,6 +99,8 @@ if CLIENT then
         end
     end)
 else
+    CreateConVar('xray_weapons_debug', '0', FCVAR_ARCHIVE, 'Разрешить отладочную команду сброса оружия (только для админов)')
+
     hook.Add('PlayerDeath', 'XrayWeapons.CancelStates', function(ply)
         if not IsValid(ply) then return end
         local wep = ply:GetActiveWeapon()
@@ -113,8 +115,10 @@ else
         local b = net.ReadString()
         if not IsValid(ply) then return end
         local wep = ply:GetActiveWeapon()
-        if IsValid(wep) and wep.HandleXrayCommand then
-            wep:HandleXrayCommand(cmd, a, b)
+        if IsValid(wep) and wep.HandleXrayCommand and wep:GetOwner() == ply then
+            if type(cmd) == 'string' and #cmd <= 32 and #a <= 32 and #b <= 32 then
+                wep:HandleXrayCommand(cmd, a, b)
+            end
         end
     end)
 end

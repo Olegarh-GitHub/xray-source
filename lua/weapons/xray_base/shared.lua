@@ -914,9 +914,24 @@ function SWEP:HandleXrayCommand(cmd, a, b)
     elseif cmd == 'reload' then
         self:Reload()
     elseif cmd == 'reset' then
-        self:RestoreWeaponState({ state = 'Idle', ammo = self.Primary.ClipSize, attachments = 0,
-            fireMode = self.Config.defaultMode or 1, ammoType = self.Config.defaultAmmo or 1,
-            condition = 1, jammed = false })
+        -- Debug-only escape hatch: admins only, and only while the debug
+        -- convar is explicitly enabled on the server.
+        local owner = self:GetOwner()
+        local dbg = GetConVar('xray_weapons_debug')
+        if not IsValid(owner) or not owner:IsAdmin() or not (dbg and dbg:GetBool()) then
+            return
+        end
+        local defaultAmmo = self.Config.defaultAmmo or 1
+        self:RestoreWeaponState({
+            state = 'Idle',
+            ammo = self.Primary.ClipSize or self.Config.clipSize or 30,
+            attachments = self.Config.defaultAttachments or 0,
+            fireMode = self.Config.defaultMode or 1,
+            ammoType = defaultAmmo,
+            loadedAmmo = defaultAmmo,
+            condition = 1,
+            jammed = false,
+        })
         self:SetXrayGrenades(0)
     end
 end
