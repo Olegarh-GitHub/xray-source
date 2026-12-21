@@ -192,6 +192,17 @@ function Recoil.Apply(weapon, owner, dt)
     end
 end
 
+-- Current camera angles including the replicated recoil offset. Matches the
+-- angles CalcView returns, so first-person effects and casings share the
+-- rendered camera basis even while recoil is active.
+function Recoil.GetCameraAngles(weapon, owner)
+    local ang = owner:EyeAngles()
+    if not weapon then return ang end
+    local p = weapon.GetXrayRecoilP and weapon:GetXrayRecoilP() or 0
+    local y = weapon.GetXrayRecoilY and weapon:GetXrayRecoilY() or 0
+    return Angle(ang.p + p, ang.y + y, ang.r)
+end
+
 -- Returns visual viewmodel kick: pitchDeg (positive = muzzle up), yawDeg, backUnits.
 function Recoil.GetViewKick(weapon)
     local st = weapon.XrayRecoil

@@ -67,7 +67,11 @@ local LAUNCHER_MUZZLE = Vector(3.7, 40.0, -25.5)
 
 function Server.GetLauncherMuzzle(weapon, owner)
     local eye = owner:EyePos()
-    local ang = owner:EyeAngles()
+    local eyeAng = owner:EyeAngles()
+    local recoilP, recoilY = 0, 0
+    local R = XRAY_WEAPONS.Recoil
+    if R and R.GetOffset then recoilP, recoilY = R.GetOffset(weapon) end
+    local ang = Angle(eyeAng.p + recoilP, eyeAng.y + recoilY, eyeAng.r)
     local vm = (weapon.Config and weapon.Config.viewmodel) or {}
     local off = vm.offset or { 0, 0, 0 }
     local units = XRAY_WEAPONS.UnitsPerMetre or 39.37

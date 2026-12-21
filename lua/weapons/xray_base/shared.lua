@@ -664,7 +664,12 @@ function SWEP:GetViewmodelWorldTransform()
         -- Recompute with the current eye angles and recoil state. The cached
         -- render pose lags by a frame and, mid-burst, misses the shot's view
         -- kick, which visibly displaces world-space muzzle effects.
-        return self:ComputeViewModelTransform(owner:EyePos(), owner:EyeAngles(), 0)
+        local ang = owner:EyeAngles()
+        local R = XRAY_WEAPONS.Recoil
+        if CLIENT and R and R.GetCameraAngles then
+            ang = R.GetCameraAngles(self, owner)
+        end
+        return self:ComputeViewModelTransform(owner:EyePos(), ang, 0)
     end
     return self.XrayVMPos, self.XrayVMAng
 end

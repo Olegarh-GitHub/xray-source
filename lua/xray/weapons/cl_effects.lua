@@ -120,7 +120,9 @@ function Effects.EjectCasing(weapon)
     ent:SetAngles(AngleRand())
     ent:Spawn()
 
-    local ang = owner:EyeAngles()
+    -- Match the rendered camera angle (CalcView adds the replicated recoil).
+    local R = XRAY_WEAPONS.Client.Recoil
+    local ang = R and R.GetCameraAngles and R.GetCameraAngles(weapon, owner) or owner:EyeAngles()
     local vel = ang:Right() * math.Rand(45, 70) + ang:Up() * math.Rand(25, 45) + owner:GetVelocity()
     local phys = ent:GetPhysicsObject()
     if IsValid(phys) then
