@@ -187,8 +187,13 @@ function SWEP:FinishReload()
 end
 
 function SWEP:Reload()
-    if not IsValid(self:GetOwner()) then return end
+    local owner = self:GetOwner()
+    if not IsValid(owner) then return end
     if CLIENT then
+        -- Engine calls Reload every tick while R is held; send one command per
+        -- press. The lock is cleared in Think when the key is released.
+        if self.XrayReloadSendLock then return end
+        self.XrayReloadSendLock = true
         net.Start('xray_weapons_cmd')
         net.WriteString('reload')
         net.WriteString('')
@@ -197,6 +202,10 @@ function SWEP:Reload()
         return
     end
     if not SERVER then return end
+    -- One reload attempt per key press regardless of how many sources call
+    -- Reload (engine callback, net command). Cleared when IN_RELOAD is up.
+    if self.XrayReloadConsumed then return end
+    self.XrayReloadConsumed = true
     if self:IsGrenadeMode() and self.GrenadeReload then
         self:GrenadeReload()
         return

@@ -291,6 +291,8 @@ function SWEP:CancelStateTimers()
     self.XrayReloadAmmoType = nil
     self.XrayTriggerDown = false
     self.XrayPressConsumed = false
+    self.XrayReloadConsumed = false
+    self.XrayReloadSendLock = false
 end
 
 function SWEP:Holster(nextWep)
@@ -819,6 +821,18 @@ function SWEP:Think()
     end
     self:UpdateWorldBodygroups()
 
+    if SERVER and IsValid(owner) and owner:IsPlayer() then
+        -- Reload is edge-triggered like the trigger: holding R must not repeat
+        -- empty clicks/chat messages or reload attempts every tick.
+        if not owner:KeyDown(IN_RELOAD) then
+            self.XrayReloadConsumed = false
+        end
+    end
+    if CLIENT and IsValid(owner) and owner:IsPlayer() then
+        if not owner:KeyDown(IN_RELOAD) then
+            self.XrayReloadSendLock = false
+        end
+    end
     if SERVER and IsValid(owner) and owner:IsPlayer() and self.TryTriggerFire then
         -- Single server-side source of truth for the trigger. The engine's
         -- PrimaryAttack callback and client net messages cannot fire directly;
