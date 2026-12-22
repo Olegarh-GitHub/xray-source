@@ -40,6 +40,11 @@ function Scope.Reset(weapon, owner, restoreFov)
     weapon.XrayScopeActive = false
     weapon.XrayCurrentZoomFov = nil
     weapon.XrayLastAppliedFOV = nil
+    if IsValid(owner) and owner:IsPlayer() then
+        local vm = owner:GetViewModel()
+        if IsValid(vm) and weapon.XrayVMHidden then vm:SetNoDraw(false) end
+    end
+    weapon.XrayVMHidden = nil
     if restoreFov and IsValid(owner) and owner:IsPlayer() then
         local prev = weapon.XrayPrevFOV
         weapon.XrayPrevFOV = nil
@@ -70,6 +75,21 @@ function Scope.Update(weapon, owner, dt)
     weapon.XrayScopeActive = scoped and cur > 0.01 or false
 
     if IsValid(owner) and owner:IsPlayer() then
+        -- WEAPON:PreDrawViewModel is unreliable in some gamemode/addon stacks
+        -- (it relies on GM:PreDrawViewModel), so suppress the viewmodel entity
+        -- directly with EF_NODRAW while the optical overlay is active.
+        local vm = owner:GetViewModel()
+        if IsValid(vm) then
+            if weapon.XrayScopeActive then
+                if weapon.XrayVMHidden ~= true then
+                    weapon.XrayVMHidden = true
+                    vm:SetNoDraw(true)
+                end
+            elseif weapon.XrayVMHidden then
+                weapon.XrayVMHidden = nil
+                vm:SetNoDraw(false)
+            end
+        end
         local baseFov = cfgValue(weapon, 'baseFov', cfg.baseFov or DEFAULT_BASE_FOV)
         local zoomFovTarget = Scope.GetFOV(weapon)
         -- Smoothly move the zoom FOV itself so toggling the scope while aiming
@@ -117,6 +137,16 @@ function Scope.GetViewPose(weapon)
         cfgValue(weapon, 'zoom_yaw', z.yawDeg or 0) * f,
         cfgValue(weapon, 'zoom_roll', z.rollDeg or 0) * f)
     return pos, ang
+end
+
+if CLIENT then
+    hook.Add('PlayerDeath', 'XrayWeapons.ScopeVMReset', function(ply)
+        if not IsValid(ply) then return end
+        local vm = ply:GetViewModel()
+        if IsValid(vm) then vm:SetNoDraw(false) end
+        local wep = ply:GetActiveWeapon()
+        if IsValid(wep) then wep.XrayVMHidden = nil end
+    end)
 end
 
 function Scope.DrawHUD(weapon, owner)

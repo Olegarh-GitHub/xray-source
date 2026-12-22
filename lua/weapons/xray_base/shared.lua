@@ -674,10 +674,8 @@ function SWEP:GetViewmodelWorldTransform()
     return self.XrayVMPos, self.XrayVMAng
 end
 
--- X-Ray hides the HUD weapon while the optical scope overlay is active.
-function SWEP:PreDrawViewModel(vm, weapon, ply)
-    if self.XrayScopeActive then return true end
-end
+-- Scoped viewmodel suppression is handled in cl_scope.lua via SetNoDraw on
+-- the player's viewmodel entity.
 
 -- World-space transform of the held world model: right-hand attachment of the
 -- owner plus Config.worldmodel offset/angles (overridable from the editor).
