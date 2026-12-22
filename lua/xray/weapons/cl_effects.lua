@@ -112,13 +112,18 @@ function Effects.EjectCasing(weapon)
     local pos = localToWorld(weapon, localPos)
     if not pos then return end
 
-    -- Explicit clientside creation: this entity exists only on the shooter's
-    -- client and must never be networked or created by the server.
-    local ent = ents.CreateClientside('xray_casing')
+    -- A real clientside prop (C_PhysPropClientside) keeps its physics origin;
+    -- a generic clientside SENT gets snapped to (0,0,0) on the next physics
+    -- tick even after SetPos/PhysObj:SetPos.
+    local ent = ents.CreateClientProp(CASING_MODEL)
     if not IsValid(ent) then return end
     ent:SetPos(pos)
     ent:SetAngles(AngleRand())
     ent:Spawn()
+    ent:SetCollisionGroup(COLLISION_GROUP_DEBRIS)
+    ent:AddCallback('PhysicsCollide', function(casing, data)
+        Effects.CasingImpact(casing, data)
+    end)
 
     -- Match the rendered camera angle (CalcView adds the replicated recoil).
     local R = XRAY_WEAPONS.Client.Recoil
@@ -126,6 +131,9 @@ function Effects.EjectCasing(weapon)
     local vel = ang:Right() * math.Rand(45, 70) + ang:Up() * math.Rand(25, 45) + owner:GetVelocity()
     local phys = ent:GetPhysicsObject()
     if IsValid(phys) then
+        -- Use a quiet physical material for engine impact sounds; our custom
+        -- CasingImpact tick in PhysicsCollide is the audible cue.
+        phys:SetMaterial('plastic')
         phys:Wake()
         phys:SetPos(pos, true)
         phys:SetVelocity(vel)
