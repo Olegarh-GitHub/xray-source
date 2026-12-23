@@ -24,6 +24,7 @@ local CLIENT_MODULES = {
     'xray/weapons/cl_bobbing.lua',
     'xray/weapons/cl_scope.lua',
     'xray/weapons/cl_effects.lua',
+    'xray/weapons/cl_wm_debug.lua',
 }
 
 for _, f in ipairs(SHARED_MODULES) do
