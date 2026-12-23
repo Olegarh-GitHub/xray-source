@@ -297,6 +297,7 @@ end
 -- being the active held weapon (holster/drop/owner change/owner death/remove).
 function SWEP:CancelStateTimers()
     self.XrayStateToken = (self.XrayStateToken or 0) + 1
+    self.XrayStateEnd = nil
     self.XrayReloadAmmoType = nil
     self.XrayTriggerDown = false
     self.XrayPressConsumed = false
@@ -378,6 +379,7 @@ function SWEP:SetState(name, duration)
         if animKey then self:PlayAnimKey(animKey) end
         self.XrayStateToken = (self.XrayStateToken or 0) + 1
         local token = self.XrayStateToken
+        self.XrayStateEnd = (duration and duration > 0) and (CurTime() + duration) or nil
         if duration and duration > 0 then
             timer.Simple(duration, function()
                 if not IsValid(self) or self.XrayStateToken ~= token then return end
@@ -475,7 +477,9 @@ function SWEP:PlaySeq(seq, rateOverride)
     local vm = owner:GetViewModel()
     if not IsValid(vm) then return end
     local idx = vm:LookupSequence(seq)
-    if not idx or idx <= 0 then return end
+    -- GMod returns -1 for a missing sequence; index 0 is valid
+    -- (wpn_ak74_hud.mdl uses it for draw_grenade_mode).
+    if idx == nil or idx < 0 then return end
     local info = XRAY_WEAPONS.Anim(self.Config.animProfile, seq)
     -- Server-driven: the engine only advances viewmodel animation timing when
     -- the sequence is sent from the server (same path as weapon_fists.lua).
@@ -1084,6 +1088,7 @@ function SWEP:GetWeaponState()
         class = self:GetClass(),
         uid = self:EntIndex(),
         state = self:GetStateName(),
+        stateRemaining = self.XrayStateEnd and math.max(0, self.XrayStateEnd - CurTime()) or nil,
         ammo = self:Clip1(),
         ammoType = self:GetXrayAmmoType(),
         loadedAmmo = self:GetXrayLoadedAmmo(),
@@ -1097,7 +1102,15 @@ end
 
 function SWEP:RestoreWeaponState(tbl)
     if not SERVER or type(tbl) ~= 'table' then return false end
-    if tbl.state then self:SetState(tbl.state) end
+    if tbl.state then
+        local remaining = tonumber(tbl.stateRemaining) or 0
+        local stateName = tbl.state
+        -- A saved transition without its remaining time cannot finish: the
+        -- state timer was a one-shot callback tied to the old SWEP token.
+        -- Fall back to Idle instead of leaving Reload/Hiding permanently stuck.
+        if stateName ~= 'Idle' and remaining <= 0 then stateName = 'Idle' end
+        self:SetState(stateName, remaining > 0 and remaining or nil)
+    end
     if tbl.ammo then self:SetClip1(tbl.ammo) end
     if tbl.ammoType then self:SetXrayAmmoType(tbl.ammoType) end
     if tbl.loadedAmmo then
