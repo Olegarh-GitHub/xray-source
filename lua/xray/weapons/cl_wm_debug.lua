@@ -111,9 +111,12 @@ hook.Add('HUDPaint', 'XrayWeapons.WMDebug', function()
     end
 end)
 
-hook.Add('PostDrawTranslucentRenderables', 'XrayWeapons.WMDebug', function(bDrawingSkybox, bDrawing3D)
+hook.Add('PostDrawTranslucentRenderables', 'XrayWeapons.WMDebug', function(bDrawingDepth, bDrawingSkybox)
+    -- GMod passes (bDrawingDepth, bDrawingSkybox): the previous signature
+    -- treated the depth boolean as the skybox flag and returned in the main
+    -- pass, so no beams appeared in the live screenshot.
     local cv = GetConVar('xray_wm_debug')
-    if not cv or not cv:GetBool() or bDrawingSkybox or not bDrawing3D then return end
+    if not cv or not cv:GetBool() or bDrawingSkybox then return end
     local data = collectDebug()
     if not data then return end
 
@@ -121,13 +124,13 @@ hook.Add('PostDrawTranslucentRenderables', 'XrayWeapons.WMDebug', function(bDraw
     local outPos, outAng = data.outPos, data.outAng
     -- Red: actual bone vector D used by GetWorldModelTransform.
     render.DrawLine(rPos, lPos, Color(255, 60, 60), true)
+    render.DrawLine(lPos, lPos + (lPos - rPos):GetNormalized() * 64, Color(255, 60, 60), true)
     -- Green: player eye forward from the eye position.
-    render.DrawLine(data.eyePos, data.eyePos + data.efwd * 48, Color(60, 255, 60), true)
-    -- Blue/cyan: bone local +Y (the source of boneLeft in the solver).
-    render.DrawLine(rPos, rPos + rAng:Up() * 24, Color(60, 150, 255), true)
-    render.DrawLine(rPos, rPos - rAng:Right() * 24, Color(60, 220, 255), true)
+    render.DrawLine(data.eyePos, data.eyePos + data.efwd * 64, Color(60, 255, 60), true)
+    -- Bone local +Y (which enters boneLeft as -rAng:Right()).
+    render.DrawLine(rPos, rPos - rAng:Right() * 40, Color(60, 150, 255), true)
     -- Yellow: rendered weapon +X axis, magenta/orange: its right/up axes.
-    render.DrawLine(outPos, outPos + outAng:Forward() * 80, Color(255, 235, 50), true)
-    render.DrawLine(outPos, outPos + outAng:Right() * 36, Color(255, 60, 255), true)
-    render.DrawLine(outPos, outPos + outAng:Up() * 36, Color(255, 150, 60), true)
+    render.DrawLine(outPos, outPos + outAng:Forward() * 96, Color(255, 235, 50), true)
+    render.DrawLine(outPos, outPos + outAng:Right() * 48, Color(255, 60, 255), true)
+    render.DrawLine(outPos, outPos + outAng:Up() * 48, Color(255, 150, 60), true)
 end)
