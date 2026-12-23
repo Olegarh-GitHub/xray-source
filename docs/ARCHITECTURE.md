@@ -163,6 +163,13 @@ xray_base
   наличие гранатомёта.
 - Внешний вид: bodygroups HUD-модели (`scope`, `silencer`, `launcher`,
   `grenade`) и worldmodel (`launcher`, `scope`, `silencer`, `magazine`).
+- Позиция и ориентация world-модели строятся каждую отрисовку как в X-Ray
+  `CWeapon::UpdateXForm()`: по костям `bip01_r_finger1` и
+  `bip01_l_finger1` (при перезарядке/клине — `bip01_r_finger11`)
+  вычисляется Basis `(D, N, R)` и применяется OLR-смещение
+  `{-0.026, -0.172, 0}` из `w_ak74.ltx` (оси X-Ray: X влево, Y вверх,
+  Z вперёд). `anim_attachment_RH` оставлен fallback-ом для плеермоделей без
+  этих костей.
 - Никаких произвольных слотов/аксессуаров.
 
 ## API для будущих модулей

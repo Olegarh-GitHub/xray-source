@@ -17,6 +17,9 @@ local SHARED_MODULES = {
 
 local CLIENT_MODULES = {
     'xray/weapons/cl_settings.lua',
+    'xray/weapons/cl_stalker_font_data.lua',
+    'xray/weapons/cl_stalker_font.lua',
+    'xray/weapons/cl_pickup.lua',
     'xray/weapons/cl_inertion.lua',
     'xray/weapons/cl_bobbing.lua',
     'xray/weapons/cl_scope.lua',
@@ -71,12 +74,12 @@ if CLIENT then
     -- is a blocked console command for RunConsoleCommand. Poll the raw key
     -- state on the client instead; this works in singleplayer and multiplayer
     -- without touching the user's key bindings.
+    -- Attachments are no longer conjured by keys: K/L were removed with the
+    -- inventory subsystem. Scope/silencer/launcher are picked up as items and
+    -- installed through the OLR-style inventory (I).
     local hotkeys = {
         { key = KEY_T, cmd = 'cycle_mode' },
         { key = KEY_N, cmd = 'cycle_ammo' },
-        { key = KEY_K, cmd = 'attach', a = 'scope', b = 'toggle' },
-        { key = KEY_L, cmd = 'attach', a = 'silencer', b = 'toggle' },
-        { key = KEY_O, cmd = 'attach', a = 'launcher', b = 'toggle' },
     }
     local keyState = {}
     local chatOpen = false
@@ -114,11 +117,45 @@ else
         local a = net.ReadString()
         local b = net.ReadString()
         if not IsValid(ply) then return end
+        if type(cmd) ~= 'string' or #cmd > 32 or #a > 32 or #b > 32 then return end
+
+        if cmd == 'pickup' then
+            if not ply:IsPlayer() or not ply:Alive() then return end
+            local idx = tonumber(a)
+            local ent = idx and Entity(idx) or NULL
+            if not IsValid(ent) or not ent.TryPickup then return end
+            local info = XRAY_WEAPONS.PickupInfo and XRAY_WEAPONS.PickupInfo[ent:GetClass()]
+            if not info and XRAY_INVENTORY and XRAY_INVENTORY.PickupInfo then
+                info = XRAY_INVENTORY.PickupInfo[ent:GetClass()]
+            end
+            if not info then return end
+            local center = ent:WorldSpaceCenter()
+            local units = XRAY_WEAPONS.UnitsPerMetre or 39.37
+            -- Same OLR constraints as the client: 2 m from actor, 1 m
+            -- perpendicular to the view ray (+ small latency margin).
+            if (center - ply:GetPos()):LengthSqr() > (2 * units + 10) ^ 2 then return end
+            local eye = ply:GetShootPos()
+            local delta = center - eye
+            local dist = delta:Length()
+            if dist < 1 then return end
+            local dot = ply:GetAimVector():Dot(delta / dist)
+            if dot <= 0 then return end
+            local perp = math.sqrt(math.max(0, dist * dist - (dist * dot) ^ 2))
+            if perp > 1 * units + 10 then return end
+            local tr = util.TraceLine({
+                start = eye,
+                endpos = center,
+                filter = ply,
+                mask = MASK_SOLID,
+            })
+            if tr.Hit and tr.Entity ~= ent then return end
+            ent:TryPickup(ply)
+            return
+        end
+
         local wep = ply:GetActiveWeapon()
         if IsValid(wep) and wep.HandleXrayCommand and wep:GetOwner() == ply then
-            if type(cmd) == 'string' and #cmd <= 32 and #a <= 32 and #b <= 32 then
-                wep:HandleXrayCommand(cmd, a, b)
-            end
+            wep:HandleXrayCommand(cmd, a, b)
         end
     end)
 end

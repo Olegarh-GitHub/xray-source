@@ -177,6 +177,9 @@ function SWEP:FinishReload()
             local take = math.min(need, have)
             if take > 0 then
                 owner:RemoveAmmo(take, def.ammoType)
+                if XRAY_INVENTORY and XRAY_INVENTORY.OnReserveConsumed then
+                    XRAY_INVENTORY.OnReserveConsumed(owner, def.ammoType, take)
+                end
                 self:SetClip1(cur + take)
                 self:SetXrayLoadedAmmo(reloadIdx)
             end
@@ -220,20 +223,27 @@ function SWEP:HasModePermission(modeName)
     return true
 end
 
+-- Single key (T) cycles fire modes. The grenade mode is only available when
+-- the underbarrel launcher is actually installed (through inventory); T no
+-- longer installs or removes the launcher itself.
 function SWEP:CycleMode()
     if not SERVER then return end
     local S = XRAY_WEAPONS.State
     if self:GetStateId() ~= S.Idle then return end
     local modes = self.Config.modes or { 'single', 'auto' }
     local curIdx = self:GetXrayMode() or 1
+    local mask = self:GetAttachmentMask() or 0
+    local launcherAttached = XRAY_WEAPONS.HasAttachment(mask, 'launcher')
     local nextIdx = curIdx
     for _ = 1, #modes do
         nextIdx = (nextIdx % #modes) + 1
-        if self:HasModePermission(modes[nextIdx]) then break end
+        local candidate = modes[nextIdx] or modes[1]
+        if candidate ~= 'grenade' or launcherAttached then break end
     end
     if nextIdx == curIdx then return end
-    local curName = modes[curIdx]
-    local nextName = modes[nextIdx]
+    local curName = modes[curIdx] or modes[1]
+    local nextName = modes[nextIdx] or modes[1]
+
     self:SetXrayMode(nextIdx)
 
     if curName == 'grenade' or nextName == 'grenade' then

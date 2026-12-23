@@ -20,6 +20,27 @@ XRAY_WEAPONS.AmmoDefs = {
     },
 }
 
+XRAY_WEAPONS.PickupClasses = {
+    'xray_ammo_545_fmj',
+    'xray_ammo_545_ap',
+    'xray_vog25',
+}
+
+XRAY_WEAPONS.PickupInfo = {
+    xray_ammo_545_fmj = {
+        icon = 'vgui/entities/xray_ammo_545_fmj',
+        name = 'Патроны 5.45x39 FMJ',
+    },
+    xray_ammo_545_ap = {
+        icon = 'vgui/entities/xray_ammo_545_ap',
+        name = 'Патроны 5.45x39 AP',
+    },
+    xray_vog25 = {
+        icon = 'vgui/entities/xray_vog25',
+        name = 'Выстрел VOG-25',
+    },
+}
+
 XRAY_WEAPONS.GrenadeDefs = {
     vog25 = {
         name = 'VOG-25',

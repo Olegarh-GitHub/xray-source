@@ -1,0 +1,8 @@
+"UnlitGeneric"
+{
+    "$basetexture" "xray_ui/font_letterica16"
+    "$vertexalpha" "1"
+    "$vertexcolor" "1"
+    "$ignorez" "1"
+    "$no_fullbright" "1"
+}

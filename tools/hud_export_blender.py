@@ -231,7 +231,9 @@ def main():
     out_dir = rest[1]
     os.makedirs(out_dir, exist_ok=True)
 
-    gd = os.environ.get('OLR_GAMEDATA', r'F:/Games/STALKER-OLR25/gamedata')
+    gd = (os.environ.get('XRAY_OLR_GAMEDATA')
+          or os.environ.get('OLR_GAMEDATA')
+          or r'F:/Games/STALKER-OLR25/gamedata')
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.preferences.addon_enable(module='io_scene_xray')
     prefs = bpy.context.preferences.addons['io_scene_xray'].preferences

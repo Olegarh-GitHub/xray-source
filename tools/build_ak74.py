@@ -26,13 +26,14 @@ import srctools.vtf as VTF
 
 HERE = Path(__file__).resolve().parent
 ADDON = HERE.parent
-BUILD = Path(r'F:/Games/STALKER-OLR25/_olr_research/porting/build/xray_weapons/ak74_hud')
-OLR_GD = Path(r'F:/Games/STALKER-OLR25/gamedata')
-BLENDER = Path(r'F:/SteamLibrary/steamapps/common/Blender/blender.exe')
-STUDIOMDL = Path(r'E:/Steam/steamapps/common/GarrysMod/bin/studiomdl.exe')
-GMOD = Path(r'E:/Steam/steamapps/common/GarrysMod/garrysmod')
-OLR_WEAPONS = GMOD / 'addons' / 'olr_weapons'
-OLR_PROPS = GMOD / 'addons' / 'olr_autoprops'
+ROOT = ADDON.parents[2]
+sys.path.insert(0, str(ROOT / 'tools'))
+from xray_env import ADDONS, BLENDER, GMOD, OLR_GAMEDATA, OLR_RESEARCH, STUDIOMDL
+
+BUILD = OLR_RESEARCH / 'build' / 'xray_weapons' / 'ak74_hud'
+OLR_GD = OLR_GAMEDATA
+OLR_WEAPONS = ADDONS / 'olr_weapons'
+OLR_PROPS = ADDONS / 'olr_autoprops'
 MODEL_SUBDIR = 'olr/weapons'
 
 def build_casing_sound():
@@ -269,6 +270,13 @@ def build_icon():
     print('icon ->', vgui_dir / 'xray_test_rifle.png')
 
 
+def _trim_alpha(img):
+    """Trim transparent padding around an inventory icon cell."""
+    alpha = img.getchannel('A')
+    bbox = alpha.point(lambda v: 255 if v > 8 else 0).getbbox()
+    return img.crop(bbox) if bbox else img
+
+
 def _write_vgui_icon(class_name, trim, size=128):
     vgui_dir = ADDON / 'materials' / 'vgui' / 'entities'
     vgui_dir.mkdir(parents=True, exist_ok=True)
@@ -317,14 +325,15 @@ def build_ammo_assets():
 
     src = OLR_GD / 'textures' / 'ui' / 'ui_icon_equipment.dds'
     im = Image.open(str(src)).convert('RGBA')
-    # Pixel boxes of the original OLR inventory icons (ui_icon_equipment.dds).
+    # Inventory grid cells: inv_grid_x/y * 50 px, width/height * 50 px.
+    # FMJ inv_grid 16,11 2x1; AP inv_grid 12,11 2x1; VOG-25 inv_grid 19,9 1x1.
     icons = {
-        'xray_ammo_545_fmj': (762, 502, 839, 546),
-        'xray_ammo_545_ap': (568, 507, 636, 545),
-        'xray_vog25': (955, 452, 995, 497),
+        'xray_ammo_545_fmj': (800, 550, 900, 600),
+        'xray_ammo_545_ap': (600, 550, 700, 600),
+        'xray_vog25': (950, 450, 1000, 500),
     }
     for class_name, box in icons.items():
-        _write_vgui_icon(class_name, im.crop(box))
+        _write_vgui_icon(class_name, _trim_alpha(im.crop(box)))
 
 
 def build_casing():

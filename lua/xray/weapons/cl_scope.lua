@@ -57,6 +57,11 @@ end
 
 function Scope.GetFOV(weapon)
     local cfg = weapon.Config or {}
+    -- OLR CWeaponMagazinedWGrenade::CurrentZoomFactor uses the iron-sight
+    -- zoom in grenade mode even when an optical scope is attached.
+    if weapon.IsGrenadeMode and weapon:IsGrenadeMode() then
+        return cfgValue(weapon, 'grenadeFov', cfg.grenadeFov or cfg.ironFov or DEFAULT_IRON_FOV)
+    end
     if XRAY_WEAPONS.HasAttachment(weapon:GetXrayAttach(), 'scope') then
         return cfgValue(weapon, 'scopeZoomFactor', cfg.scopeZoomFactor or 50)
     end
@@ -71,7 +76,9 @@ function Scope.Update(weapon, owner, dt)
     local rate = 1 / math.max(0.01, time)
     cur = XRAY_WEAPONS.Approach(cur, want, rate, dt)
     weapon.XrayAimFactor = cur
+    -- OLR UseScopeTexture: the optical reticle is not used in grenade mode.
     local scoped = XRAY_WEAPONS.HasAttachment(weapon:GetXrayAttach(), 'scope')
+        and not (weapon.IsGrenadeMode and weapon:IsGrenadeMode())
     weapon.XrayScopeActive = scoped and cur > 0.01 or false
 
     if IsValid(owner) and owner:IsPlayer() then
@@ -125,17 +132,19 @@ function Scope.GetViewPose(weapon)
     local f = weapon.XrayAimFactor or 0
     if f <= 0.0001 then return Vector(0, 0, 0), Angle(0, 0, 0) end
     local cfg = weapon.Config or {}
-    local z = cfg.zoomPose or {}
+    local gmode = weapon.IsGrenadeMode and weapon:IsGrenadeMode()
+    local z = (gmode and cfg.grenadeZoomPose) or cfg.zoomPose or {}
+    local prefix = (gmode and cfg.grenadeZoomPose) and 'grenade_zoom_' or 'zoom_'
     local off = z.offset or { -0.1144, 0.0168, -0.115 }
     local units = XRAY_WEAPONS.UnitsPerMetre
-    local r = cfgValue(weapon, 'zoom_offset_r', off[1] or 0)
-    local u = cfgValue(weapon, 'zoom_offset_u', off[2] or 0)
-    local fw = cfgValue(weapon, 'zoom_offset_f', off[3] or 0)
+    local r = cfgValue(weapon, prefix .. 'offset_r', off[1] or 0)
+    local u = cfgValue(weapon, prefix .. 'offset_u', off[2] or 0)
+    local fw = cfgValue(weapon, prefix .. 'offset_f', off[3] or 0)
     local pos = Vector(r * f * units, u * f * units, fw * f * units)
     local ang = Angle(
-        cfgValue(weapon, 'zoom_pitch', z.pitchDeg or 0) * f,
-        cfgValue(weapon, 'zoom_yaw', z.yawDeg or 0) * f,
-        cfgValue(weapon, 'zoom_roll', z.rollDeg or 0) * f)
+        cfgValue(weapon, prefix .. 'pitch', z.pitchDeg or 0) * f,
+        cfgValue(weapon, prefix .. 'yaw', z.yawDeg or 0) * f,
+        cfgValue(weapon, prefix .. 'roll', z.rollDeg or 0) * f)
     return pos, ang
 end
 

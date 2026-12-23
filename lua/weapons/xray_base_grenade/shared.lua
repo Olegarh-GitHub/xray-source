@@ -31,7 +31,7 @@ function SWEP:GrenadeReload()
     if not SERVER then return end
     if self:GetStateId() ~= XRAY_WEAPONS.State.Idle then return end
     if not XRAY_WEAPONS.HasAttachment(self:GetAttachmentMask(), 'launcher') then return end
-    local maxG = self.Config.maxGrenades or 2
+    local maxG = self.Config.maxGrenades or 1
     if (self:GetXrayGrenades() or 0) >= maxG then return end
     local owner = self:GetOwner()
     if not IsValid(owner) or (owner.IsPlayer and (not owner:Alive() or owner:GetActiveWeapon() ~= self)) then
@@ -50,9 +50,12 @@ end
 
 function SWEP:FinishGrenadeReload()
     if not SERVER then return end
-    local maxG = self.Config.maxGrenades or 2
+    local maxG = self.Config.maxGrenades or 1
     local owner = self:GetOwner()
     if IsValid(owner) and XRAY_WEAPONS.TakeGrenadeReserve(owner, 1) then
+        if XRAY_INVENTORY and XRAY_INVENTORY.OnGrenadeReserveConsumed then
+            XRAY_INVENTORY.OnGrenadeReserveConsumed(owner, 1)
+        end
         self:SetXrayGrenades(math.min(maxG, (self:GetXrayGrenades() or 0) + 1))
     end
     self:SetState('Idle')

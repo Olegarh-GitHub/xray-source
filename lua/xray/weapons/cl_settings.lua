@@ -23,6 +23,14 @@ local SCHEMA = {
     { id = 'zoom_yaw', label = 'Поворот (yaw), °', default = -0.99265, min = -30, max = 30, dec = 3 },
     { id = 'zoom_roll', label = 'Крен (roll), °', default = 0, min = -30, max = 30, dec = 3 },
 
+    { section = 'Прицел подствольника (ГП)', id = 'grenadeFov', label = 'FOV прицеливания ГП', default = 60, min = 20, max = 100, dec = 0 },
+    { id = 'grenade_zoom_offset_r', label = 'Смещение вправо, м', default = -0.0896, min = -0.5, max = 0.5, dec = 4 },
+    { id = 'grenade_zoom_offset_u', label = 'Смещение вверх, м', default = -0.1316, min = -0.5, max = 0.5, dec = 4 },
+    { id = 'grenade_zoom_offset_f', label = 'Смещение вперёд, м', default = 0.12, min = -0.5, max = 0.5, dec = 4 },
+    { id = 'grenade_zoom_pitch', label = 'Наклон (pitch), °', default = 10.886, min = -60, max = 60, dec = 3 },
+    { id = 'grenade_zoom_yaw', label = 'Поворот (yaw), °', default = 0.819, min = -60, max = 60, dec = 3 },
+    { id = 'grenade_zoom_roll', label = 'Крен (roll), °', default = 0, min = -60, max = 60, dec = 3 },
+
     { section = 'Вьюмодель', id = 'vm_offset_r', label = 'Смещение вправо, м', default = 0.04, min = -0.5, max = 0.5, dec = 4 },
     { id = 'vm_offset_u', label = 'Смещение вверх, м', default = -0.03, min = -0.5, max = 0.5, dec = 4 },
     { id = 'vm_offset_f', label = 'Смещение вперёд, м', default = -0.02, min = -0.5, max = 0.5, dec = 4 },
@@ -38,11 +46,11 @@ local SCHEMA = {
     { id = 'recoil_view_back', label = 'Отъезд назад за выстрел, юниты', default = 1.2, min = 0, max = 8, dec = 2 },
     { id = 'recoil_view_recover', label = 'Скорость возврата', default = 14, min = 1, max = 40, dec = 1 },
 
-    { section = 'Модель в руках (третье лицо)', id = 'wm_offset_r', label = 'Смещение вправо, м', default = -0.026, min = -0.5, max = 0.5, dec = 4 },
-    { id = 'wm_offset_u', label = 'Смещение вверх, м', default = -0.172, min = -0.5, max = 0.5, dec = 4 },
-    { id = 'wm_offset_f', label = 'Смещение вперёд, м', default = 0, min = -0.5, max = 0.5, dec = 4 },
+    { section = 'Модель в руках (третье лицо)', id = 'wm_offset_r', label = 'Смещение по X модели OLR (влево +), м', default = -0.026, min = -0.5, max = 0.5, dec = 4 },
+    { id = 'wm_offset_u', label = 'Смещение по Y (вверх +), м', default = -0.172, min = -0.5, max = 0.5, dec = 4 },
+    { id = 'wm_offset_f', label = 'Смещение по Z (вперёд +), м', default = 0, min = -0.5, max = 0.5, dec = 4 },
     { id = 'wm_angle_p', label = 'Наклон (pitch), °', default = 0, min = -180, max = 180, dec = 2 },
-    { id = 'wm_angle_y', label = 'Поворот (yaw), °', default = -90, min = -180, max = 180, dec = 2 },
+    { id = 'wm_angle_y', label = 'Поворот (yaw), °', default = 0, min = -180, max = 180, dec = 2 },
     { id = 'wm_angle_r', label = 'Крен (roll), °', default = 0, min = -180, max = 180, dec = 2 },
 
     { section = 'HUD', id = 'hud_iron_opacity', label = 'Прозрачность прицела (мушка)', default = 1.0, min = 0, max = 1, dec = 2 },
@@ -58,6 +66,22 @@ for _, def in ipairs(SCHEMA) do
     BY_ID[def.id] = def
     if CLIENT then
         CreateClientConVar(def.convar, tostring(def.default), true, false, def.label)
+    end
+end
+
+if CLIENT then
+    -- Previous builds baked the raw->game yaw (-90) into the worldmodel.
+    -- The finger-bone frame now computes orientation directly; clear only an
+    -- old untouched default once so a deliberate later -90 remains possible.
+    CreateClientConVar('xray_wpn_wm_boneframe_v1', '0', true, false,
+        'Миграция настроек третьего лица X-Ray Weapons')
+    local migrated = GetConVar('xray_wpn_wm_boneframe_v1')
+    if migrated and migrated:GetInt() == 0 then
+        local yaw = GetConVar('xray_wpn_wm_angle_y')
+        if yaw and math.abs(yaw:GetFloat() + 90) <= 0.01 then
+            yaw:SetFloat(0)
+        end
+        migrated:SetInt(1)
     end
 end
 

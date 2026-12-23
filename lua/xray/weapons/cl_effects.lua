@@ -22,8 +22,9 @@ local flashMaterial
 -- coordinate space differs between singleplayer prediction states.
 local IDLE_SILENCER = Vector(3.41, 40.69, -3.26)
 local AIM_SILENCER = Vector(3.70, 40.09, -3.04)
-local IDLE_CARTRIGE = Vector(3.72, 22.54, -4.89)
-local AIM_CARTRIGE = Vector(4.02, 21.93, -4.67)
+-- Ejection port is on the left side of the receiver in the HUD model.
+local IDLE_CARTRIGE = Vector(-3.72, 22.54, -4.89)
+local AIM_CARTRIGE = Vector(-4.02, 21.93, -4.67)
 
 local function localToWorld(weapon, localPos)
     local vpos, vang = weapon:GetViewmodelWorldTransform()
@@ -108,7 +109,7 @@ function Effects.EjectCasing(weapon)
     pruneCasings()
 
     local f = math.Clamp(weapon.XrayAimFactor or 0, 0, 1)
-    local localPos = lerpPoint(IDLE_CARTRIGE, AIM_CARTRIGE, f) + Vector(0.25, 0, -0.05)
+    local localPos = lerpPoint(IDLE_CARTRIGE, AIM_CARTRIGE, f) + Vector(-0.25, 0, -0.05)
     local pos = localToWorld(weapon, localPos)
     if not pos then return end
 
@@ -128,7 +129,7 @@ function Effects.EjectCasing(weapon)
     -- Match the rendered camera angle (CalcView adds the replicated recoil).
     local R = XRAY_WEAPONS.Client.Recoil
     local ang = R and R.GetCameraAngles and R.GetCameraAngles(weapon, owner) or owner:EyeAngles()
-    local vel = ang:Right() * math.Rand(45, 70) + ang:Up() * math.Rand(25, 45) + owner:GetVelocity()
+    local vel = -ang:Right() * math.Rand(45, 70) + ang:Up() * math.Rand(25, 45) + owner:GetVelocity()
     local phys = ent:GetPhysicsObject()
     if IsValid(phys) then
         -- Use a quiet physical material for engine impact sounds; our custom

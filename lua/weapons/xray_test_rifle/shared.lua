@@ -8,7 +8,7 @@ SWEP.AdminOnly = false
 SWEP.Slot = 2
 SWEP.SlotPos = 1
 
-SWEP.Instructions = "ЛКМ — огонь | ПКМ — прицел | R — перезарядка (в режиме ГП — зарядить VOG из запаса) | T — режим огня / подствольник | N — патроны FMJ/AP | K — оптика | L — глушитель | O — подствольник"
+SWEP.Instructions = "ЛКМ — огонь | ПКМ — прицел | R — перезарядка (в режиме ГП — зарядить VOG из запаса) | T — режим огня (порядок: одиночный / ГП / авто) | N — патроны FMJ/AP | I — инвентарь (прицел, глушитель, ГП)"
 SWEP.ViewModel = "models/olr/weapons/wpn_ak74_hud.mdl"
 SWEP.WorldModel = "models/olr/weapons/wpn_ak74.mdl"
 SWEP.UseHands = false
@@ -74,6 +74,9 @@ SWEP.Config = {
     -- FOV 90). PSO-1 is 4x: 2*atan(tan(65/2)/4) ~= 18.2 deg.
     scopeZoomFactor = 18.2,
     ironFov = 60,
+    -- OLR CWeaponMagazinedWGrenade::CurrentZoomFactor uses the iron-sight
+    -- zoom in grenade mode even with a scope installed; same FOV as irons.
+    grenadeFov = 60,
     zoomRotateTime = 0.2,
     -- Camera-space aim pose solved from the AK-74 sight geometry in the
     -- idle_aim animation: rear notch (3.98, 26.67, -0.60), front post
@@ -87,6 +90,17 @@ SWEP.Config = {
         yawDeg = -0.99265,
         rollDeg = 0,
     },
+    -- OLR w_ak74.ltx [wpn_ak74_hud]:
+    -- grenade_zoom_offset = -0.0496,-0.1616,0
+    -- grenade_zoom_rotate_x = -0.19, grenade_zoom_rotate_y = -0.0143
+    -- (radians; mapped to metres/degrees relative to Config.viewmodel.offset,
+    -- matching the OLR net camera offset used by zoomPose above).
+    grenadeZoomPose = {
+        offset = { -0.0896, -0.1316, 0.12 },
+        pitchDeg = 10.886,
+        yawDeg = 0.819,
+        rollDeg = 0,
+    },
 
     -- Camera-space {right, up, forward} offset in metres. The compiled HUD
     -- model's own axes (+X right, +Y forward, +Z up) are mapped to the camera
@@ -95,17 +109,34 @@ SWEP.Config = {
         offset = { 0.04, -0.03, -0.02 },
         angles = { 0, 0, 0 },
     },
-    -- OLR 2.5 w_ak74.ltx: position = -0.026,-0.172,0 (metres, X right,
-    -- Y up, Z forward relative to the hand), orientation = 0,0,0. The ported
-    -- mdl keeps +Y forward, so yaw -90 aligns it with the Source hand
-    -- attachment.
+    -- OLR 2.5 w_ak74.ltx: position = -0.026,-0.172,0 and orientation = 0,0,0.
+    -- The values are in X-Ray weapon axes (X left, Y up, Z forward), metres.
+    -- GetWorldModelTransform runs the same finger-bone frame as X-Ray
+    -- CWeapon::UpdateXForm every draw: right-finger1 -> left-finger1 gives the
+    -- barrel, the right-finger1 local Y gives roll, and the OLR position is
+    -- applied in that frame. No fixed hand-attachment yaw is needed.
     worldmodel = {
+        handBone = "bip01_r_finger1",
+        supportBone = "bip01_l_finger1",
+        reloadBone = "bip01_r_finger11",
         attachment = "anim_attachment_RH",
         bone = "ValveBiped.Bip01_R_Hand",
         offset = { -0.026, -0.172, 0 },
-        angles = { 0, -90, 0 },
+        angles = { 0, 0, 0 },
     },
-    hint = "ЛКМ огонь  ПКМ прицел  R перезарядка/ГП  T режим/ГП  N патроны  K оптика  L глушитель  O подствольник",
+    -- Muzzle point in compiled HUD model space (+X right, +Y forward, +Z up).
+    -- Mirrors the points used by the client muzzle flash and casing code.
+    muzzle = {
+        idle = { 3.36, 47.49, -3.46 },
+        aim = { 3.65, 46.89, -3.24 },
+        silencedExtra = 4.4,
+        -- Effective posed launcher muzzle (attached animations idle_w_gl /
+        -- idle_grenade / idle_g_aim): right 3.74, forward 40.0, up -4.8.
+        -- (-25.5 was the unattached idle pose where the GL bone is stowed
+        -- 20 units below the rifle, which spawned VOG at the player's feet.)
+        launcher = { 3.74, 40.0, -4.8 },
+    },
+    hint = "ЛКМ огонь  ПКМ прицел  R перезарядка/ГП  T режим  N патроны  I инвентарь",
 
     defaultAttachments = 0,
     attachments = { scope = true, silencer = true, launcher = true },
@@ -119,14 +150,18 @@ SWEP.Config = {
     light = { range = 5, color = { 0.6, 0.5, 0.3 }, time = 0.06 },
 
     fireModes = { 1, -1 },
-    modes = { 'single', 'auto', 'grenade' },
-    defaultMode = 2,
+    -- single -> grenade -> auto: T toggles auto/single and installs/removes
+    -- the underbarrel launcher when entering/leaving grenade mode.
+    modes = { 'single', 'grenade', 'auto' },
+    defaultMode = 3,
     ammoTypes = { '5.45x39_fmj', '5.45x39_ap' },
     defaultAmmo = 1,
     startingReserveAmmo = 90,
     startingAmmo = { xray_545_ap = 30 },
     startingGrenades = 2,
-    maxGrenades = 2,
+    -- OLR CWeaponMagazinedWGrenade: the underbarrel tube holds exactly one
+    -- VOG-25; reloading again requires firing or R (R does nothing at 1/1).
+    maxGrenades = 1,
     grenadeFireDelay = 1.0,
 
     animations = {

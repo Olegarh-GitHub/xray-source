@@ -6,6 +6,8 @@ ENT.Spawnable = false
 ENT.AdminSpawnable = false
 ENT.PrintName = "X-Ray Pickup"
 ENT.Category = "X-Ray Weapons"
+ENT.Author = "xray_weapons"
+ENT.XrayPickup = true
 ENT.AmmoKind = "bullet"
 ENT.Amount = 30
 ENT.MaxReserve = 300
@@ -24,16 +26,21 @@ function ENT:Initialize()
             phys:Wake()
         end
         self:SetUseType(SIMPLE_USE)
-        self.XrayPickupCooldown = 0
     end
 end
 
 function ENT:GetPickupName()
-    return self.PrintName or self:GetClass()
+    return self.PickupName or self.PrintName or self:GetClass()
 end
 
 function ENT:CanPickup(ply)
     if not IsValid(ply) or not ply:IsPlayer() or not ply:Alive() then return false end
+    -- Inventory-managed pickups (ammo, VOG, attachments, weapons) validate
+    -- capacity in XRAY_INVENTORY.Pickup on the server.
+    if XRAY_INVENTORY and XRAY_INVENTORY.PickupToItem
+        and XRAY_INVENTORY.PickupToItem[self:GetClass()] then
+        return true
+    end
     if self.AmmoKind == 'grenade' then
         local cap = XRAY_WEAPONS.GrenadeReserveCap or 10
         return (ply:GetNWInt(GRENADE_RESERVE_KEY, 0) or 0) < cap
@@ -58,6 +65,16 @@ end
 function ENT:TryPickup(ply)
     if not SERVER then return end
     if self.XrayPicked then return end
+    if XRAY_INVENTORY and XRAY_INVENTORY.Pickup then
+        local ok, amount = XRAY_INVENTORY.Pickup(ply, self)
+        if not ok then return end
+        self.XrayPicked = true
+        ply:ChatPrint(string.format('[Инвентарь] +%s %s',
+            amount and tostring(amount) or '', self:GetPickupName()))
+        ply:EmitSound('items/ammo_pickup.wav', 70, 100, 0.8)
+        self:Remove()
+        return
+    end
     if not self:CanPickup(ply) then return end
     local ok, amount = self:GiveToPlayer(ply)
     if not ok or amount <= 0 then return end
@@ -67,41 +84,8 @@ function ENT:TryPickup(ply)
     self:Remove()
 end
 
+-- Direct use (E) is kept as an alternative; the primary OLR-style pickup is
+-- the F key handled by cl_pickup.lua + the server `pickup` command.
 function ENT:Use(activator, caller)
     self:TryPickup(activator)
-end
-
-function ENT:HandleTouch(ent)
-    if not SERVER then return end
-    if not IsValid(ent) or not ent:IsPlayer() then return end
-    if CurTime() < (self.XrayPickupCooldown or 0) then return end
-    self.XrayPickupCooldown = CurTime() + 0.25
-    if self:CanPickup(ent) then
-        self:TryPickup(ent)
-    end
-end
-
-function ENT:Touch(ent)
-    self:HandleTouch(ent)
-end
-
-function ENT:StartTouch(ent)
-    self:HandleTouch(ent)
-end
-
-function ENT:Think()
-    if not SERVER then return end
-    local now = CurTime()
-    if now < (self.XrayTouchScan or 0) then return true end
-    self.XrayTouchScan = now + 0.15
-    local center = self:WorldSpaceCenter()
-    local maxDist = self.PickupDistance or 72
-    local maxSqr = maxDist * maxDist
-    for _, ply in ipairs(player.GetAll()) do
-        if self:CanPickup(ply) and ply:GetPos():DistToSqr(center) <= maxSqr then
-            self:TryPickup(ply)
-            break
-        end
-    end
-    return true
 end

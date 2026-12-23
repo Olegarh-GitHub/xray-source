@@ -83,16 +83,21 @@ SWEP.Config = {
         angles = { 0, 0, 0 }, -- extra camera-space pitch/yaw/roll in degrees
     },
 
-    -- Third-person world model attached to the owner's right hand. The ported
-    -- OLR AK-74 model keeps X-Ray axes (+X right, +Y forward, +Z up) while
-    -- Source expects +X forward, so yaw -90 aligns the barrel with the hand
-    -- attachment forward. offset is {right, up, forward} in metres along the
-    -- attachment axes.
+    -- Third-person world model. On the OLR player skeleton the transform is
+    -- computed each frame from the finger bones exactly like X-Ray
+    -- CWeapon::UpdateXForm(): weapon_bone0 = bip01_r_finger1,
+    -- weapon_bone1 = bip01_l_finger1, weapon_bone2 = bip01_r_finger11 (used
+    -- while reloading/jammed or for a one-handed weapon). The attachment
+    -- fallback is used for non-OLR player models. offset follows the OLR
+    -- `position` vector in X-Ray model axes (X left, Y up, Z forward), metres.
     worldmodel = {
+        handBone = "bip01_r_finger1",
+        supportBone = "bip01_l_finger1",
+        reloadBone = "bip01_r_finger11",
         attachment = "anim_attachment_RH",
         bone = "ValveBiped.Bip01_R_Hand",
         offset = { 0, 0, 0 },
-        angles = { 0, -90, 0 },
+        angles = { 0, 0, 0 },
     },
 
     defaultAttachments = 0,
@@ -143,8 +148,10 @@ SWEP.Config = {
     sounds = {},
 }
 
-local BASE_BODYGROUPS = { scope = 1, silencer = 2, launcher = 3, grenade = 4 }
-local WORLD_BODYGROUPS = { launcher = 1, scope = 2, silencer = 3, magazine = 4 }
+-- These indices are only fallbacks for models whose bodygroup names cannot be
+-- queried; both compiled models number bodygroups from 0.
+local BASE_BODYGROUPS = { scope = 0, silencer = 1, launcher = 2, grenade = 3 }
+local WORLD_BODYGROUPS = { launcher = 0, scope = 1, silencer = 2, magazine = 3 }
 
 function SWEP:SetupDataTables()
     self:NetworkVar("Int", 0, "XrayState")
@@ -220,6 +227,7 @@ function SWEP:Initialize()
         self:SetXrayAmmoType(self.Config.defaultAmmo or 1)
         self:SetXrayLoadedAmmo(self.Config.defaultAmmo or 1)
         self:SetXrayGrenades(0)
+        self.XrayServerAimFactor = 0
         self:SetXrayCondition(1.0)
         self:SetXrayJammed(false)
         self:SetXrayShotSeq(0)
@@ -267,6 +275,7 @@ function SWEP:Equip(owner)
     if startG > 0 and XRAY_WEAPONS.GetGrenadeReserve(owner) == 0 then
         XRAY_WEAPONS.AddGrenadeReserve(owner, startG)
     end
+    hook.Run('XrayWeaponEquipped', self, owner)
 end
 
 function SWEP:Deploy()
@@ -302,6 +311,7 @@ function SWEP:Holster(nextWep)
         self.XrayWantAim = false
     end
     if SERVER then
+        hook.Run('XrayWeaponHolstered', self, self:GetOwner())
         self:CancelStateTimers()
         if self:GetStateId() ~= XRAY_WEAPONS.State.Idle then
             self:SetState('Idle')
@@ -324,7 +334,10 @@ function SWEP:OnRemove()
 end
 
 function SWEP:OnDrop()
-    if SERVER then self:CancelStateTimers() end
+    if SERVER then
+        hook.Run('XrayWeaponDropped', self, self:GetOwner())
+        self:CancelStateTimers()
+    end
 end
 
 function SWEP:OwnerChanged()
@@ -523,20 +536,21 @@ local function findBodygroup(ent, name, fallback)
             local ok2, nm = pcall(function() return ent:GetBodygroupName(i) end)
             if ok2 and nm and string.lower(nm) == name then
                 idx = i
-                break
+                -- Do not cache an unresolved name: the model may not be ready
+                -- yet during the first Think/DrawWorldModel after a weapon swap.
+                ent.XrayBodygroupCache[name] = idx
+                return idx
             end
         end
     end
-    if not idx then idx = fallback end
-    ent.XrayBodygroupCache[name] = idx
-    return idx
+    return fallback
 end
 
 function SWEP:SetModelBodygroup(ent, table_, name, value)
     local idx = findBodygroup(ent, name, table_[name])
-    if idx then
-        pcall(function() ent:SetBodygroup(idx, value) end)
-    end
+    if not idx then return false end
+    local ok = pcall(function() ent:SetBodygroup(idx, value) end)
+    return ok
 end
 
 function SWEP:UpdateClientBodygroups()
@@ -545,31 +559,60 @@ function SWEP:UpdateClientBodygroups()
     if not IsValid(owner) then return end
     local mask = self:GetAttachmentMask()
     local grenades = self:GetXrayGrenades() or 0
-    if self.XrayLastBodygroupMask == mask and self.XrayLastBodygroupGrenades == grenades then return end
-    self.XrayLastBodygroupMask = mask
-    self.XrayLastBodygroupGrenades = grenades
-
+    local stateId = self:GetStateId()
+    -- OLR CWeaponMagazinedWGrenade::OnStateSwitch:
+    -- UpdateGrenadeVisibility(!!iAmmoElapsed || S == eReload) — the VOG
+    -- geometry is also shown while the launcher (or magazine) is being
+    -- reloaded, so the reload_grenade animation has a grenade to insert.
+    local showGrenade = grenades > 0
+        or stateId == XRAY_WEAPONS.State.GrenadeReload
+        or stateId == XRAY_WEAPONS.State.Reload
     local vm = owner:GetViewModel()
-    if IsValid(vm) then
-        local bgs = XRAY_WEAPONS.HudBodygroups(mask, grenades > 0)
-        for name, val in pairs(bgs) do
-            self:SetModelBodygroup(vm, BASE_BODYGROUPS, name, val)
+    if not IsValid(vm) then return end
+    if self.XrayLastBodygroupMask == mask
+        and self.XrayLastBodygroupGrenades == grenades
+        and self.XrayLastBodygroupGrenadeShown == showGrenade
+        and self.XrayLastBodygroupViewModel == vm then
+        return
+    end
+
+    local bgs = XRAY_WEAPONS.HudBodygroups(mask, showGrenade)
+    local allOk = true
+    for name, val in pairs(bgs) do
+        if not self:SetModelBodygroup(vm, BASE_BODYGROUPS, name, val) then
+            allOk = false
         end
+    end
+    if allOk then
+        self.XrayLastBodygroupMask = mask
+        self.XrayLastBodygroupGrenades = grenades
+        self.XrayLastBodygroupGrenadeShown = showGrenade
+        self.XrayLastBodygroupViewModel = vm
     end
 end
 
-function SWEP:UpdateWorldBodygroups()
+function SWEP:UpdateWorldBodygroups(force)
     local mask = self:GetAttachmentMask()
-    if self.XrayLastWorldMask == mask then return end
-    self.XrayLastWorldMask = mask
+    local model = self:GetModel()
+    if not force and self.XrayLastWorldMask == mask
+        and self.XrayLastWorldModel == model then
+        return
+    end
     local wb = {
         scope = XRAY_WEAPONS.HasAttachment(mask, 'scope') and 1 or 0,
         silencer = XRAY_WEAPONS.HasAttachment(mask, 'silencer') and 1 or 0,
         launcher = XRAY_WEAPONS.HasAttachment(mask, 'launcher') and 1 or 0,
         magazine = 0,
     }
+    local allOk = true
     for name, val in pairs(wb) do
-        self:SetModelBodygroup(self, WORLD_BODYGROUPS, name, val)
+        if not self:SetModelBodygroup(self, WORLD_BODYGROUPS, name, val) then
+            allOk = false
+        end
+    end
+    if allOk then
+        self.XrayLastWorldMask = mask
+        self.XrayLastWorldModel = model
     end
 end
 
@@ -679,43 +722,181 @@ end
 -- Scoped viewmodel suppression is handled in cl_scope.lua via SetNoDraw on
 -- the player's viewmodel entity.
 
--- World-space transform of the held world model: right-hand attachment of the
--- owner plus Config.worldmodel offset/angles (overridable from the editor).
+-- Visual bullet tracer origin for the local viewmodel. Source normally starts
+-- tracers from the entity's first attachment (wrong for a HUD viewmodel), so
+-- override it with the rendered barrel muzzle.
+function SWEP:GetTracerOrigin()
+    local owner = self:GetOwner()
+    if not IsValid(owner) then return Vector(0, 0, 0) end
+    if not CLIENT or not owner:IsPlayer() then return owner:GetShootPos() end
+    local vpos, vang = self:GetViewmodelWorldTransform()
+    if not vpos or not vang then return owner:GetShootPos() end
+    local ammoDef = self:GetLoadedAmmoDef()
+    local stats = XRAY_WEAPONS.EffectiveStats(self.Config, self:GetAttachmentMask(), ammoDef)
+    local lx, ly, lz = XRAY_WEAPONS.GetRifleMuzzleLocal(self, stats, self.XrayAimFactor or 0)
+    local R, F, U = vang:Right(), vang:Forward(), vang:Up()
+    -- Same local->world mapping as cl_effects.localToWorld.
+    return vpos + F * lx - R * ly + U * lz
+end
+
+local function cross3(a, b)
+    return Vector(
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x)
+end
+
+local function normalize3(v, fallback)
+    local len = v:Length()
+    if len <= 1e-6 then return fallback end
+    return v / len
+end
+
+-- Rotate a Source-axis basis (forward, left, up) by a local pitch/yaw/roll.
+-- This is used for both the X-Ray finger-bone frame and the legacy attachment
+-- fallback. The local axes follow Source: +X forward, +Y left, +Z up.
+local function rotateBasis(F, L, U, pitchDeg, yawDeg, rollDeg)
+    local p, y, r = math.rad(pitchDeg or 0), math.rad(yawDeg or 0), math.rad(rollDeg or 0)
+    local cp, sp = math.cos(p), math.sin(p)
+    local cy, sy = math.cos(y), math.sin(y)
+    local cr, sr = math.cos(r), math.sin(r)
+
+    local function rotateLocal(x, y0, z)
+        -- Source QAngle order: Rz(yaw) * Ry(pitch) * Rx(roll).
+        local y1 = y0 * cr - z * sr
+        local z1 = y0 * sr + z * cr
+        local x2 = x * cp + z1 * sp
+        local z2 = -x * sp + z1 * cp
+        local x3 = x2 * cy - y1 * sy
+        local y3 = x2 * sy + y1 * cy
+        return x3, y3, z2
+    end
+
+    local fx, fy, fz = rotateLocal(1, 0, 0)
+    local lx, ly, lz = rotateLocal(0, 1, 0)
+    local ux, uy, uz = rotateLocal(0, 0, 1)
+    return F * fx + L * fy + U * fz,
+        F * lx + L * ly + U * lz,
+        F * ux + L * uy + U * uz
+end
+
+local function basisAngles(F, L, U)
+    local pitch = math.deg(math.asin(math.Clamp(-F.z, -1, 1)))
+    local yaw = math.deg(math.atan2(F.y, F.x))
+    local roll = math.deg(math.atan2(L.z, U.z))
+    return Angle(pitch, yaw, roll)
+end
+
+local function basisWithLocalAngles(F, L, U, pitchDeg, yawDeg, rollDeg)
+    local oF, oL, oU = rotateBasis(F, L, U, pitchDeg, yawDeg, rollDeg)
+    return basisAngles(oF, oL, oU)
+end
+
+-- Legacy attachment-frame conversion (used for non-OLR player models).
+local function worldAnglesFromAttachment(attAng, pitchDeg, yawDeg, rollDeg)
+    local F = attAng:Forward()
+    local R = attAng:Right()
+    local L = Vector(-R.x, -R.y, -R.z)
+    local U = attAng:Up()
+    return basisWithLocalAngles(F, L, U, pitchDeg, yawDeg, rollDeg)
+end
+XRAY_WEAPONS.WorldAnglesFromAttachment = worldAnglesFromAttachment
+
+local function boneTransform(owner, boneName)
+    if not boneName or not owner.LookupBone or not owner.GetBonePosition then return nil end
+    local idx = owner:LookupBone(boneName)
+    if not idx then return nil end
+    local pos, ang = owner:GetBonePosition(idx)
+    if not pos then return nil end
+    return pos, ang
+end
+
+local function supportBoneFor(weapon, owner, cfg)
+    local state = weapon.GetStateName and weapon:GetStateName() or ''
+    local oneHand = cfg.handDependence == '1hand'
+    local dead = owner.Alive and owner:IsPlayer() and not owner:Alive()
+    if oneHand or dead or state == 'Reload' or state == 'GrenadeReload'
+        or state == 'Misfire' then
+        return cfg.reloadBone or 'bip01_r_finger11'
+    end
+    return cfg.supportBone or 'bip01_l_finger1'
+end
+
+-- World-space transform of the held world model.
+--
+-- For the OLR actor skeleton this mirrors X-Ray CWeapon::UpdateXForm():
+--   D = normalize(left_finger1 - right_finger1)
+--   R = normalize(right_finger1.localY x D)
+--   N = normalize(D x R)
+--   XFORM = basis(R, N, D, right_finger1) * offset
+-- The right finger1 bone is actor.ltx weapon_bone0; the support bone is
+-- weapon_bone1 (reload/jam/one-hand fallback is weapon_bone2). This computes
+-- the frame from the current animation instead of a baked attachment, so the
+-- weapon follows hands in standing, running and crouch and cannot turn right
+-- because of a hand roll. Config.worldmodel.offset is the OLR `position`
+-- vector in X-Ray model axes (X left, Y up, Z forward), in metres.
+-- For other player models the legacy anim_attachment_RH path remains.
 function SWEP:GetWorldModelTransform(owner)
     if not IsValid(owner) then return nil end
     local cfg = self.Config.worldmodel or {}
-    local pos, ang
+    local baseOff = cfg.offset or { 0, 0, 0 }
+    local baseAng = cfg.angles or { 0, 0, 0 }
+    local S = CLIENT and XRAY_WEAPONS.Client and XRAY_WEAPONS.Client.Settings or nil
+    local offX = S and S.Value('wm_offset_r', baseOff[1] or 0) or (baseOff[1] or 0)
+    local offY = S and S.Value('wm_offset_u', baseOff[2] or 0) or (baseOff[2] or 0)
+    local offZ = S and S.Value('wm_offset_f', baseOff[3] or 0) or (baseOff[3] or 0)
+    local angP = S and S.Value('wm_angle_p', baseAng[1] or 0) or (baseAng[1] or 0)
+    local angY = S and S.Value('wm_angle_y', baseAng[2] or 0) or (baseAng[2] or 0)
+    local angR = S and S.Value('wm_angle_r', baseAng[3] or 0) or (baseAng[3] or 0)
+    local units = XRAY_WEAPONS.UnitsPerMetre
+
+    local handBone = cfg.handBone or 'bip01_r_finger1'
+    local rPos, rAng = boneTransform(owner, handBone)
+    if rPos and rAng then
+        local supportPos = boneTransform(owner, supportBoneFor(self, owner, cfg))
+        if not supportPos then
+            supportPos = boneTransform(owner, cfg.reloadBone or 'bip01_r_finger11')
+        end
+        if supportPos then
+            local D = normalize3(supportPos - rPos, nil)
+            if D then
+                local right = rAng:Right() or Vector(0, -1, 0)
+                -- X-Ray mR.j is the right-hand bone's local +Y (Source left).
+                local boneLeft = Vector(-right.x, -right.y, -right.z)
+                local R = normalize3(cross3(boneLeft, D), nil)
+                if R then
+                    local N = normalize3(cross3(D, R), Vector(0, 0, 1))
+                    local outAng = basisWithLocalAngles(D, R, N, angP, angY, angR)
+                    -- position uses the attached weapon axes, as in m_Offset.
+                    local outPos = rPos
+                        + R * (offX * units)
+                        + N * (offY * units)
+                        + D * (offZ * units)
+                    return outPos, outAng
+                end
+            end
+        end
+    end
+
+    -- Legacy fallback for non-stalker player models or before bones exist.
+    local pos, attAng
     local att = owner:LookupAttachment(cfg.attachment or "anim_attachment_RH")
     if att and att > 0 then
         local data = owner:GetAttachment(att)
         if data then
-            pos, ang = data.Pos, data.Ang
+            pos, attAng = data.Pos, data.Ang
         end
     end
     if not pos then
-        local bone = owner:LookupBone(cfg.bone or "ValveBiped.Bip01_R_Hand")
-        if bone then
-            pos, ang = owner:GetBonePosition(bone)
-        end
+        pos, attAng = boneTransform(owner, cfg.bone or "ValveBiped.Bip01_R_Hand")
     end
-    if not pos or not ang then return nil end
+    if not pos or not attAng then return nil end
 
-    local baseOff = cfg.offset or { 0, 0, 0 }
-    local baseAng = cfg.angles or { 0, -90, 0 }
-    local S = CLIENT and XRAY_WEAPONS.Client and XRAY_WEAPONS.Client.Settings or nil
-    local offR = S and S.Value('wm_offset_r', baseOff[1] or 0) or (baseOff[1] or 0)
-    local offU = S and S.Value('wm_offset_u', baseOff[2] or 0) or (baseOff[2] or 0)
-    local offF = S and S.Value('wm_offset_f', baseOff[3] or 0) or (baseOff[3] or 0)
-    local angP = S and S.Value('wm_angle_p', baseAng[1] or 0) or (baseAng[1] or 0)
-    local angY = S and S.Value('wm_angle_y', baseAng[2] or -90) or (baseAng[2] or -90)
-    local angR = S and S.Value('wm_angle_r', baseAng[3] or 0) or (baseAng[3] or 0)
-
-    local units = XRAY_WEAPONS.UnitsPerMetre
     local outPos = pos
-        + ang:Right() * (offR * units)
-        + ang:Up() * (offU * units)
-        + ang:Forward() * (offF * units)
-    local outAng = ang + Angle(angP, angY, angR)
+        + attAng:Right() * (offX * units)
+        + attAng:Up() * (offY * units)
+        + attAng:Forward() * (offZ * units)
+    local outAng = worldAnglesFromAttachment(attAng, angP, angY, angR)
     return outPos, outAng
 end
 
@@ -733,6 +914,9 @@ function SWEP:DrawWorldModel(flags)
     if IsValid(owner) then
         pos, ang = self:GetWorldModelTransform(owner)
     end
+    -- Keep world bodygroups synchronized even when the weapon is drawn before
+    -- its first Think (for example immediately after equip or model change).
+    if CLIENT then self:UpdateWorldBodygroups() end
     if pos then
         self:SetRenderOrigin(pos)
         self:SetRenderAngles(ang)
@@ -793,10 +977,17 @@ function SWEP:Think()
         end
         self:UpdateClientBodygroups()
     elseif SERVER and owner:IsPlayer() then
+        -- Mirror the client's zoom transition on the server so the muzzle
+        -- origin used for tracers follows the rendered aim pose.
+        local wantAim = (owner:KeyDown(IN_ATTACK2) and self:CanAim()) and 1 or 0
+        local zoomTime = self.Config.zoomRotateTime or 0.2
+        self.XrayServerAimFactor = XRAY_WEAPONS.Approach(
+            self.XrayServerAimFactor or 0, wantAim,
+            1 / math.max(0.01, zoomTime), dt)
         -- Idle/aim animation selection is driven from the server so the engine
         -- starts the viewmodel animation clock.
         if self:GetStateId() == S.Idle then
-            local aiming = (owner:KeyDown(IN_ATTACK2) and self:CanAim()) and 1 or 0
+            local aiming = wantAim
             self.XrayAimFactor = aiming
             local idleSeq = self:SelectAnim('idle')
             if idleSeq and self.XrayCurrentSeq ~= idleSeq then

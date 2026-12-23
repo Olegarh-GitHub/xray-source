@@ -22,6 +22,13 @@ local DEFAULTS = {
     viewBack = 1.2,
     viewRecover = 14.0,
     viewPitchMaxDeg = 7.0,
+    -- Camera kick stays at its peak briefly after a burst and then relaxes;
+    -- decaying immediately made each 600 RPM shot a short sharp twitch.
+    recoveryDelay = 0.12,
+    -- Client-side display smoothing hides network snapshot steps and takes
+    -- the hard edge off the instantaneous per-shot impulses.
+    camSmooth = 30.0,
+    viewSmooth = 30.0,
 }
 
 local Recoil = {}
@@ -35,6 +42,8 @@ local function ensure(weapon)
             lastShot = 0, burst = 0,
             viewPitch = 0, viewYaw = 0, viewBack = 0,
             viewBurst = 0, viewLastShot = 0,
+            viewPitchDisp = 0, viewYawDisp = 0, viewBackDisp = 0,
+            dispP = 0, dispY = 0,
         }
     end
     return weapon.XrayRecoil
@@ -47,6 +56,8 @@ function Recoil.Reset(weapon, owner, restore)
     st.burst = 0
     st.viewPitch, st.viewYaw, st.viewBack = 0, 0, 0
     st.viewBurst = 0
+    st.viewPitchDisp, st.viewYawDisp, st.viewBackDisp = 0, 0, 0
+    st.dispP, st.dispY = 0, 0
     if SERVER and weapon.SetXrayRecoilP then
         weapon:SetXrayRecoilP(0)
         weapon:SetXrayRecoilY(0)
@@ -123,24 +134,21 @@ function Recoil.Update(weapon, dt)
     if not st then return end
     local c = cfgOf(weapon)
     local relax = math.rad(c.relaxSpeedDeg)
+    local delay = c.recoveryDelay or 0.12
 
-    if st.active then
-        local timeToRelax = math.abs(st.vert) / relax
-        local horzRelax = (timeToRelax > 0) and (math.abs(st.horz) / timeToRelax) or 0
-        if st.horz >= 0 then
-            st.horz = st.horz - horzRelax * dt
-        else
-            st.horz = st.horz + horzRelax * dt
+    if st.active and CurTime() - (st.lastShot or 0) >= delay then
+        local step = relax * dt
+        local vAbs, hAbs = math.abs(st.vert), math.abs(st.horz)
+        if vAbs > 0 then
+            st.vert = st.vert - (st.vert >= 0 and 1 or -1) * math.min(vAbs, step)
         end
-        if st.vert >= 0 then
-            st.vert = st.vert - relax * dt
-            if st.vert < 0 then st.vert = 0; st.active = false end
-        else
-            st.vert = st.vert + relax * dt
-            if st.vert > 0 then st.vert = 0; st.active = false end
+        if hAbs > 0 then
+            local hStep = (vAbs > 1e-6) and (step * hAbs / vAbs) or step
+            st.horz = st.horz - (st.horz >= 0 and 1 or -1) * math.min(hAbs, hStep)
         end
-        if not st.active then
+        if math.abs(st.vert) <= 1e-6 and math.abs(st.horz) <= 1e-6 then
             st.vert, st.horz = 0, 0
+            st.active = false
         end
     end
     if (st.burst or 0) > 0 and CurTime() - (st.lastShot or 0) > 0.35 then
@@ -162,6 +170,24 @@ function Recoil.UpdateView(weapon, dt)
         st.viewPitch, st.viewYaw, st.viewBack = 0, 0, 0
         st.viewBurst = 0
     end
+
+    local dtClamped = math.max(dt, 0)
+    local viewRate = c.viewSmooth or 30.0
+    local kv = 1 - math.exp(-viewRate * dtClamped)
+    st.viewPitchDisp = (st.viewPitchDisp or 0) + ((st.viewPitch or 0) - (st.viewPitchDisp or 0)) * kv
+    st.viewYawDisp = (st.viewYawDisp or 0) + ((st.viewYaw or 0) - (st.viewYawDisp or 0)) * kv
+    st.viewBackDisp = (st.viewBackDisp or 0) + ((st.viewBack or 0) - (st.viewBackDisp or 0)) * kv
+
+    -- Smooth the replicated camera offset; the server state itself is still
+    -- authoritative and used for bullet direction.
+    local p = weapon.GetXrayRecoilP and weapon:GetXrayRecoilP() or 0
+    local y = weapon.GetXrayRecoilY and weapon:GetXrayRecoilY() or 0
+    local camRate = c.camSmooth or 30.0
+    local kc = 1 - math.exp(-camRate * dtClamped)
+    st.dispP = (st.dispP or 0) + (p - (st.dispP or 0)) * kc
+    st.dispY = (st.dispY or 0) + (y - (st.dispY or 0)) * kc
+    if math.abs(p) < 1e-4 and math.abs(st.dispP or 0) < 0.01 then st.dispP = 0 end
+    if math.abs(y) < 1e-4 and math.abs(st.dispY or 0) < 0.01 then st.dispY = 0 end
 end
 
 -- Current camera recoil offset in degrees (Source convention: positive pitch
@@ -192,14 +218,25 @@ function Recoil.Apply(weapon, owner, dt)
     end
 end
 
--- Current camera angles including the replicated recoil offset. Matches the
+-- Camera offset that is actually rendered this frame (smoothed on clients).
+function Recoil.GetDisplayOffset(weapon)
+    if not weapon then return 0, 0 end
+    local st = weapon.XrayRecoil
+    if CLIENT and st and st.dispP ~= nil then
+        return st.dispP or 0, st.dispY or 0
+    end
+    local p = weapon.GetXrayRecoilP and weapon:GetXrayRecoilP() or 0
+    local y = weapon.GetXrayRecoilY and weapon:GetXrayRecoilY() or 0
+    return p, y
+end
+
+-- Current camera angles including the rendered recoil offset. Matches the
 -- angles CalcView returns, so first-person effects and casings share the
 -- rendered camera basis even while recoil is active.
 function Recoil.GetCameraAngles(weapon, owner)
     local ang = owner:EyeAngles()
     if not weapon then return ang end
-    local p = weapon.GetXrayRecoilP and weapon:GetXrayRecoilP() or 0
-    local y = weapon.GetXrayRecoilY and weapon:GetXrayRecoilY() or 0
+    local p, y = Recoil.GetDisplayOffset(weapon)
     return Angle(ang.p + p, ang.y + y, ang.r)
 end
 
@@ -207,7 +244,9 @@ end
 function Recoil.GetViewKick(weapon)
     local st = weapon.XrayRecoil
     if not st then return 0, 0, 0 end
-    return math.deg(st.viewPitch or 0), math.deg(st.viewYaw or 0), st.viewBack or 0
+    return math.deg(st.viewPitchDisp or st.viewPitch or 0),
+        math.deg(st.viewYawDisp or st.viewYaw or 0),
+        st.viewBackDisp or st.viewBack or 0
 end
 
 if CLIENT then
@@ -215,8 +254,7 @@ if CLIENT then
         if ply ~= LocalPlayer() then return end
         local wep = ply:GetActiveWeapon()
         if not IsValid(wep) then return end
-        local p = wep.GetXrayRecoilP and wep:GetXrayRecoilP() or 0
-        local y = wep.GetXrayRecoilY and wep:GetXrayRecoilY() or 0
+        local p, y = Recoil.GetDisplayOffset(wep)
         if math.abs(p) < 1e-4 and math.abs(y) < 1e-4 then return end
         return {
             origin = pos,

@@ -60,33 +60,28 @@ function Server.FireBullet(weapon, owner, stats, ammoDef)
     owner:FireBullets(bullet)
 end
 
--- Launcher muzzle in world space. The underbarrel launcher muzzle sits at
--- about (right 3.7, forward 40.0, down 25.5) in the compiled HUD model space,
--- plus the configured camera-space viewmodel offset.
-local LAUNCHER_MUZZLE = Vector(3.7, 40.0, -25.5)
-
 function Server.GetLauncherMuzzle(weapon, owner)
-    local eye = owner:EyePos()
+    if not IsValid(owner) then return nil end
     local eyeAng = owner:EyeAngles()
     local recoilP, recoilY = 0, 0
     local R = XRAY_WEAPONS.Recoil
     if R and R.GetOffset then recoilP, recoilY = R.GetOffset(weapon) end
     local ang = Angle(eyeAng.p + recoilP, eyeAng.y + recoilY, eyeAng.r)
-    local vm = (weapon.Config and weapon.Config.viewmodel) or {}
-    local off = vm.offset or { 0, 0, 0 }
-    local units = XRAY_WEAPONS.UnitsPerMetre or 39.37
-    local r = (off[1] or 0) * units + LAUNCHER_MUZZLE.x
-    local u = (off[2] or 0) * units + LAUNCHER_MUZZLE.z
-    local f = (off[3] or 0) * units + LAUNCHER_MUZZLE.y
-    return eye + ang:Right() * r + ang:Up() * u + ang:Forward() * f
+    return XRAY_WEAPONS.GetMuzzleWorldPos(weapon, owner, nil,
+        weapon.XrayServerAimFactor or 0, ang, true) or owner:GetShootPos()
 end
 
 function Server.SpawnVogProjectile(weapon, owner, def)
     if not SERVER or not IsValid(owner) then return nil end
     local ent = ents.Create('xray_vog_projectile')
     if not IsValid(ent) then return nil end
+    local eyeAng = owner:EyeAngles()
+    local recoilP, recoilY = 0, 0
+    local R = XRAY_WEAPONS.Recoil
+    if R and R.GetOffset then recoilP, recoilY = R.GetOffset(weapon) end
+    local ang = Angle(eyeAng.p + recoilP, eyeAng.y + recoilY, eyeAng.r)
     local pos = Server.GetLauncherMuzzle(weapon, owner)
-    local dir = owner:GetAimVector()
+    local dir = ang:Forward()
     ent.XrayOwner = owner
     ent.XrayWeapon = weapon
     ent.XrayDef = def
