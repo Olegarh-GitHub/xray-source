@@ -143,9 +143,22 @@ local function getFocus(ply)
     return best
 end
 
+local stalkerFontMat
+local function stalkerFontReady()
+    if stalkerFontMat ~= nil then return stalkerFontMat and true or false end
+    local mat = Material('xray_ui/font_letterica16')
+    if not mat or mat:IsError() then
+        stalkerFontMat = false
+        return false
+    end
+    stalkerFontMat = mat
+    return true
+end
+
 local function drawLabel(ent, cx, y, size, align)
     local name = pickupName(ent)
-    local ok = XRAY_WEAPONS.DrawStalkerText
+    local ok = stalkerFontReady()
+        and XRAY_WEAPONS.DrawStalkerText
         and XRAY_WEAPONS.MeasureStalkerText
         and XRAY_WEAPONS.MeasureStalkerText(name, size) > 0
     if ok then
@@ -267,5 +280,7 @@ hook.Add('PostDrawTranslucentRenderables', 'XrayWeapons.PickupHighlight', functi
     if #list == 0 then return end
     -- OLR highlights items in reach while F is held; names alone were easy to
     -- miss after the font module moved. Keep a soft halo on the same entities.
-    halo.Add(list, Color(255, 215, 130, 190), 2, 1, true)
+    -- Signature is (ents, color, blurX, blurY, passes, additive, ignoreZ);
+    -- passing `true` as passes caused halo.lua to error every render frame.
+    halo.Add(list, Color(255, 215, 130, 190), 2, 2, 2, true, false)
 end)
