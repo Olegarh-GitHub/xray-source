@@ -857,6 +857,27 @@ function SWEP:GetWorldModelTransform(owner)
     local handBone = cfg.handBone or 'bip01_r_finger1'
     local rPos, rAng = boneTransform(owner, handBone)
     if rPos and rAng then
+        local stateName = self.GetStateName and self:GetStateName() or ''
+        local oneHand = cfg.handDependence == '1hand'
+        local dead = owner.Alive and owner:IsPlayer() and not owner:Alive()
+        if oneHand or dead or stateName == 'Reload' or stateName == 'GrenadeReload'
+            or stateName == 'Misfire' then
+            -- During reload/jam X-Ray falls back to weapon_bone2; in our
+            -- skeleton bip01_r_finger11 is on the same hand as weapon_bone0,
+            -- so the two-bone direction becomes extremely short and flips as
+            -- the fingers move. Use the entity frame as X-Ray does when the
+            -- finger vector degenerates, keeping the weapon upright in hand.
+            local eAng = owner.GetAngles and owner:GetAngles() or Angle(0, 0, 0)
+            local F = eAng:Forward()
+            local L = -eAng:Right()
+            local U = eAng:Up()
+            local outAng = basisWithLocalAngles(F, L, U, angP, angY, angR)
+            local outPos = rPos
+                + L * (offX * units)
+                + U * (offY * units)
+                + F * (offZ * units)
+            return outPos, outAng
+        end
         local supportPos = boneTransform(owner, supportBoneFor(self, owner, cfg))
         if not supportPos then
             supportPos = boneTransform(owner, cfg.reloadBone or 'bip01_r_finger11')
