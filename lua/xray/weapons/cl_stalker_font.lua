@@ -3,8 +3,13 @@
 XRAY_WEAPONS = XRAY_WEAPONS or {}
 XRAY_WEAPONS.Client = XRAY_WEAPONS.Client or {}
 
-local fontData = XRAY_WEAPONS.StalkerFont
+-- The glyph atlas is loaded from cl_stalker_font_data.lua, whose filename
+-- sorts after this file. Capture the table lazily instead of at load time.
 local fontMaterial
+
+local function fontData()
+    return XRAY_WEAPONS.StalkerFont
+end
 
 local function symbolFor(cp)
     if cp >= 32 and cp <= 126 then return cp end
@@ -18,8 +23,9 @@ end
 
 local function getMaterial()
     if fontMaterial then return fontMaterial end
-    if not fontData or not fontData.texture then return nil end
-    fontMaterial = Material(fontData.texture)
+    local data = fontData()
+    if not data or not data.texture then return nil end
+    fontMaterial = Material(data.texture)
     if fontMaterial and fontMaterial:IsError() then
         fontMaterial = nil
     end
@@ -27,33 +33,36 @@ local function getMaterial()
 end
 
 local function measure(text, scale)
-    if not fontData or not text then return 0 end
+    local data = fontData()
+    if not data or not text then return 0 end
     local width = 0
     for _, cp in utf8.codes(text) do
         local sym = symbolFor(cp)
-        local glyph = sym and fontData.glyphs and fontData.glyphs[sym]
+        local glyph = sym and data.glyphs and data.glyphs[sym]
         if glyph then
             width = width + (glyph[3] - glyph[1]) * scale + scale * 0.5
         elseif cp == 32 then
-            width = width + fontData.cellHeight * 0.5 * scale
+            width = width + data.cellHeight * 0.5 * scale
         end
     end
     return width
 end
 
 function XRAY_WEAPONS.MeasureStalkerText(text, size)
-    if not fontData then return 0 end
-    local scale = (size or 18) / fontData.cellHeight
+    local data = fontData()
+    if not data then return 0 end
+    local scale = (size or 18) / data.cellHeight
     return measure(text, scale)
 end
 
 -- Draw UTF-8 text with the STALKER Letterica 16 bitmap atlas.
 -- size = target glyph height in pixels; align uses TEXT_ALIGN_* constants.
 function XRAY_WEAPONS.DrawStalkerText(text, x, y, color, size, align)
-    if not fontData or not text or text == '' then return end
+    local data = fontData()
+    if not data or not text or text == '' then return end
     local mat = getMaterial()
     if not mat then return end
-    local scale = (size or 18) / fontData.cellHeight
+    local scale = (size or 18) / data.cellHeight
     local total = measure(text, scale)
     local pen = x
     if align == TEXT_ALIGN_CENTER then
@@ -65,10 +74,10 @@ function XRAY_WEAPONS.DrawStalkerText(text, x, y, color, size, align)
     surface.SetMaterial(mat)
     local col = color or Color(221, 221, 221, 255)
     surface.SetDrawColor(col.r, col.g, col.b, col.a)
-    local fw, fh = fontData.width, fontData.height
+    local fw, fh = data.width, data.height
     for _, cp in utf8.codes(text) do
         local sym = symbolFor(cp)
-        local glyph = sym and fontData.glyphs and fontData.glyphs[sym]
+        local glyph = sym and data.glyphs and data.glyphs[sym]
         if glyph then
             local w = (glyph[3] - glyph[1]) * scale
             local h = (glyph[4] - glyph[2]) * scale
@@ -78,7 +87,7 @@ function XRAY_WEAPONS.DrawStalkerText(text, x, y, color, size, align)
             end
             pen = pen + w + scale * 0.5
         elseif cp == 32 then
-            pen = pen + fontData.cellHeight * 0.5 * scale
+            pen = pen + data.cellHeight * 0.5 * scale
         end
     end
     surface.SetDrawColor(255, 255, 255, 255)

@@ -271,16 +271,3 @@ hook.Add('HUDPaint', 'XrayWeapons.PickupHUD', function()
         end
     end
 end)
-
-hook.Add('PostDrawTranslucentRenderables', 'XrayWeapons.PickupHighlight', function(bDrawingDepth, bDrawingSkybox)
-    if bDrawingSkybox or not state.fDown or state.blocked then return end
-    local ply = LocalPlayer()
-    if not IsValid(ply) then return end
-    local list = collectHighlightEntities(ply)
-    if #list == 0 then return end
-    -- OLR highlights items in reach while F is held; names alone were easy to
-    -- miss after the font module moved. Keep a soft halo on the same entities.
-    -- Signature is (ents, color, blurX, blurY, passes, additive, ignoreZ);
-    -- passing `true` as passes caused halo.lua to error every render frame.
-    halo.Add(list, Color(255, 215, 130, 190), 2, 2, 2, true, false)
-end)
