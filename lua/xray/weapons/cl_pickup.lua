@@ -232,7 +232,10 @@ hook.Add('Think', 'XrayWeapons.Pickup', function()
         state.focusAt = CurTime()
     end
 
-    if down and not prevDown and IsValid(state.focus) and XRAY_WEAPONS.SendCommand then
+    -- Pick up on release, not on press: while F is held the player must have
+    -- time to see the spatial pickup labels OLR displays. A quick tap still
+    -- picks up immediately on key-up.
+    if not down and prevDown and IsValid(state.focus) and XRAY_WEAPONS.SendCommand then
         XRAY_WEAPONS.SendCommand('pickup', tostring(state.focus:EntIndex()), '')
     end
 end)
@@ -264,8 +267,15 @@ hook.Add('HUDPaint', 'XrayWeapons.PickupHUD', function()
     if state.fDown then
         for _, ent in ipairs(collectHighlightEntities(ply)) do
             local center = ent:WorldSpaceCenter()
-            local sx, sy = screenPos(center + Vector(0, 0, 2))
-            if sx and sy and sx >= 0 and sx <= ScrW() and sy >= 0 and sy <= ScrH() then
+            local top = center + Vector(0, 0, math.max(8, (ent:OBBMaxs().z or 8) + 2))
+            local sx, sy = screenPos(top)
+            if sx and sy and sx > -ScrW() * 0.5 and sx < ScrW() * 1.5
+                and sy > -ScrH() * 0.5 and sy < ScrH() * 1.5 then
+                -- Items on the ground can have their center just below the
+                -- viewport while the model itself is still visible; clamp the
+                -- label into the screen instead of silently dropping it.
+                sx = math.Clamp(sx, 24, ScrW() - 24)
+                sy = math.Clamp(sy, 24, ScrH() - 24)
                 drawLabel(ent, sx, sy - 9, 18, TEXT_ALIGN_CENTER)
             end
         end
