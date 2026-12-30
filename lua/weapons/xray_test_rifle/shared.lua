@@ -121,7 +121,9 @@ SWEP.Config = {
         reloadBone = "bip01_r_finger11",
         attachment = "anim_attachment_RH",
         bone = "ValveBiped.Bip01_R_Hand",
-        offset = { -0.026, -0.172, 0 },
+        -- X is OLR local left; -0.026 placed the origin 2.6 cm right of the
+        -- right hand and visibly shifted the rifle in third person.
+        offset = { 0, -0.172, 0 },
         angles = { 0, 0, 0 },
     },
     -- Muzzle point in compiled HUD model space (+X right, +Y forward, +Z up).

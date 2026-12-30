@@ -46,7 +46,7 @@ local SCHEMA = {
     { id = 'recoil_view_back', label = 'Отъезд назад за выстрел, юниты', default = 1.2, min = 0, max = 8, dec = 2 },
     { id = 'recoil_view_recover', label = 'Скорость возврата', default = 14, min = 1, max = 40, dec = 1 },
 
-    { section = 'Модель в руках (третье лицо)', id = 'wm_offset_r', label = 'Смещение по X модели OLR (влево +), м', default = -0.026, min = -0.5, max = 0.5, dec = 4 },
+    { section = 'Модель в руках (третье лицо)', id = 'wm_offset_r', label = 'Смещение по X модели OLR (влево +), м', default = 0, min = -0.5, max = 0.5, dec = 4 },
     { id = 'wm_offset_u', label = 'Смещение по Y (вверх +), м', default = -0.172, min = -0.5, max = 0.5, dec = 4 },
     { id = 'wm_offset_f', label = 'Смещение по Z (вперёд +), м', default = 0, min = -0.5, max = 0.5, dec = 4 },
     { id = 'wm_angle_p', label = 'Наклон (pitch), °', default = 0, min = -180, max = 180, dec = 2 },
@@ -82,6 +82,18 @@ if CLIENT then
             yaw:SetFloat(0)
         end
         migrated:SetInt(1)
+    end
+    -- The previous default -0.026 m shifted the corrected model 2.6 cm to
+    -- the right; clear only an untouched old default once.
+    CreateClientConVar('xray_wpn_wm_center_v1', '0', true, false,
+        'Миграция смещения worldmodel X-Ray Weapons')
+    local centered = GetConVar('xray_wpn_wm_center_v1')
+    if centered and centered:GetInt() == 0 then
+        local offX = GetConVar('xray_wpn_wm_offset_r')
+        if offX and math.abs(offX:GetFloat() + 0.026) <= 0.001 then
+            offX:SetFloat(0)
+        end
+        centered:SetInt(1)
     end
 end
 

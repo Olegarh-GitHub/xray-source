@@ -143,6 +143,42 @@ local function getFocus(ply)
     return best
 end
 
+local function drawLabel(ent, cx, y, size, align)
+    local name = pickupName(ent)
+    local ok = XRAY_WEAPONS.DrawStalkerText
+        and XRAY_WEAPONS.MeasureStalkerText
+        and XRAY_WEAPONS.MeasureStalkerText(name, size) > 0
+    if ok then
+        XRAY_WEAPONS.DrawStalkerText(name, cx, y, Color(235, 230, 210, 255), size, align)
+    else
+        draw.SimpleText(name, 'DermaDefault', cx, y, Color(235, 230, 210, 255),
+            align == TEXT_ALIGN_CENTER and TEXT_ALIGN_CENTER or TEXT_ALIGN_LEFT,
+            TEXT_ALIGN_TOP)
+    end
+end
+
+local function collectHighlightEntities(ply)
+    local out = {}
+    if not IsValid(ply) or not ply:Alive() or state.blocked then return out end
+    local eye = ply:GetShootPos()
+    local dir = ply:GetAimVector()
+    local ppos = ply:GetPos()
+    for _, class in ipairs(pickupClasses()) do
+        for _, ent in ipairs(ents.FindByClass(class)) do
+            if IsValid(ent) and ent.CanPickup and ent:CanPickup(ply) then
+                local center = ent:WorldSpaceCenter()
+                local delta = center - eye
+                local dist = delta:Length()
+                if dist > 1 and (center - ppos):LengthSqr() <= INFO_RADIUS * INFO_RADIUS
+                    and dir:Dot(delta / dist) > 0 and canSee(ply, ent) then
+                    out[#out + 1] = ent
+                end
+            end
+        end
+    end
+    return out
+end
+
 local function screenPos(vec)
     local a, b = vec:ToScreen()
     if type(a) == 'table' then
@@ -206,35 +242,30 @@ hook.Add('HUDPaint', 'XrayWeapons.PickupHUD', function()
             surface.SetDrawColor(255, 255, 255, 255)
         end
         if CurTime() - (state.focusAt or 0) >= HOVER_NAME_DELAY then
-            local name = pickupName(focus)
             local textY = iconY + (mat and (ICON_SIZE + 4) or 8)
-            XRAY_WEAPONS.DrawStalkerText(name, cx, textY, Color(235, 230, 210, 255), 20, TEXT_ALIGN_CENTER)
+            drawLabel(focus, cx, textY, 20, TEXT_ALIGN_CENTER)
         end
     end
 
     -- While F is held, draw spatial names above all visible pickups in radius.
     if state.fDown then
-        local eye = ply:GetShootPos()
-        local dir = ply:GetAimVector()
-        local ppos = ply:GetPos()
-        for _, class in ipairs(pickupClasses()) do
-            for _, ent in ipairs(ents.FindByClass(class)) do
-                if IsValid(ent) and ent.CanPickup and ent:CanPickup(ply) then
-                    local center = ent:WorldSpaceCenter()
-                    local delta = center - eye
-                    local dist = delta:Length()
-                    if dist > 1 and (center - ppos):LengthSqr() <= INFO_RADIUS * INFO_RADIUS
-                        and dir:Dot(delta / dist) > 0.3 and canSee(ply, ent) then
-                        local sx, sy = screenPos(center + Vector(0, 0, 2))
-                        if sx and sy and sx >= 0 and sx <= ScrW() and sy >= 0 and sy <= ScrH() then
-                            -- Center the 18 px glyphs vertically on the item top
-                            -- instead of floating well above it.
-                            XRAY_WEAPONS.DrawStalkerText(pickupName(ent), sx, sy - 9,
-                                Color(221, 221, 221, 255), 18, TEXT_ALIGN_CENTER)
-                        end
-                    end
-                end
+        for _, ent in ipairs(collectHighlightEntities(ply)) do
+            local center = ent:WorldSpaceCenter()
+            local sx, sy = screenPos(center + Vector(0, 0, 2))
+            if sx and sy and sx >= 0 and sx <= ScrW() and sy >= 0 and sy <= ScrH() then
+                drawLabel(ent, sx, sy - 9, 18, TEXT_ALIGN_CENTER)
             end
         end
     end
+end)
+
+hook.Add('PostDrawTranslucentRenderables', 'XrayWeapons.PickupHighlight', function(bDrawingDepth, bDrawingSkybox)
+    if bDrawingSkybox or not state.fDown or state.blocked then return end
+    local ply = LocalPlayer()
+    if not IsValid(ply) then return end
+    local list = collectHighlightEntities(ply)
+    if #list == 0 then return end
+    -- OLR highlights items in reach while F is held; names alone were easy to
+    -- miss after the font module moved. Keep a soft halo on the same entities.
+    halo.Add(list, Color(255, 215, 130, 190), 2, 1, true)
 end)
