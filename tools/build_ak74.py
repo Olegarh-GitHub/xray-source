@@ -5,7 +5,7 @@ Usage:  python tools/build_ak74.py [--skip-blender]
 Pipeline:
   1. Blender: OLR wpn_ak74_hud.ogf -> SMD bodygroups + 28 animation SMDs
   2. Materials: copy/adapt already-ported OLR VTFs/VMTs into the addon
-  3. World model: copy the existing ported wpn_ak74.mdl with bodygroups
+  3. World model: compile from OLR SMDs with an identity root in idle
   4. Sounds: convert OLR OGG files to Source WAV
   5. studiomdl: compile the animated HUD model
   6. Lua: generate lua/xray/weapons/sh_animations.lua from meta.json
@@ -138,15 +138,103 @@ def convert_scope_overlay():
     print('scope overlay ->', out_dir / 'scope_ak74.vtf')
 
 
-def copy_world_model():
-    src = OLR_WEAPONS / 'models' / 'olr' / 'weapons'
-    dst = ADDON / 'models' / MODEL_SUBDIR
-    dst.mkdir(parents=True, exist_ok=True)
+WORLD_MODEL_SRC = OLR_RESEARCH / 'build' / 'ak'
+
+
+def _write_identity_idle(body_smd, dst):
+    """Write an idle sequence SMD whose root cancels studiomdl's +90 yaw.
+
+    studiomdl rotates root animation frames by +90 degrees around Z when it
+    converts SMD poses to MDL. The original ported worldmodel therefore played
+    its idle sequence with the muzzle rotated 90 degrees left, even though the
+    mesh itself is already along +X. The rest pose must stay identity, so the
+    fix is applied only to the sequence SMD, not to the model SMD.
+    """
+    lines = Path(body_smd).read_text(encoding='utf-8', errors='replace').splitlines()
+    start = lines.index('time 0')
+    root = lines[start + 1].split()
+    if len(root) < 7 or int(root[0]) != 0:
+        raise RuntimeError('unexpected root bone line in ' + str(body_smd))
+    lines[start + 1] = '0 0.000000 0.000000 0.000000 0.000000 0.000000 -1.570796'
+    Path(dst).write_text('\n'.join(lines) + '\n', encoding='ascii')
+
+
+def build_world_model():
+    """Compile the static third-person AK-74 with an identity idle sequence."""
+    out_dir = BUILD / 'worldmodel'
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for suffix in ('launcher', 'scope', 'silencer', 'magazine', 'phys'):
+        shutil.copy2(WORLD_MODEL_SRC / ('wpn_ak74_%s.smd' % suffix),
+                     out_dir / ('wpn_ak74_%s.smd' % suffix))
+    body = out_dir / 'wpn_ak74_body.smd'
+    shutil.copy2(WORLD_MODEL_SRC / 'wpn_ak74_body.smd', body)
+    _write_identity_idle(body, out_dir / 'wpn_ak74_idle.smd')
+
+    qc_src = (WORLD_MODEL_SRC / 'wpn_ak74.qc').read_text(encoding='utf-8', errors='replace')
+    qc_src = qc_src.replace('$sequence idle "wpn_ak74_body.smd"',
+                            '$sequence idle "wpn_ak74_idle.smd"')
+    if 'wpn_ak74_idle.smd' not in qc_src:
+        raise RuntimeError('worldmodel QC has no idle sequence line to patch')
+    qc = out_dir / 'wpn_ak74.qc'
+    qc.write_text(qc_src, encoding='utf-8')
+    log = out_dir / 'wpn_ak74.log'
+    with open(log, 'w', encoding='utf-8') as f:
+        r = subprocess.run([str(STUDIOMDL), '-game', str(GMOD), '-nop4', str(qc)],
+                           stdout=f, stderr=subprocess.STDOUT, text=True)
+    text = log.read_text(encoding='utf-8', errors='replace')
+    if r.returncode != 0 or any(ln.startswith('ERROR') for ln in text.splitlines()):
+        print(text[-6000:])
+        raise SystemExit('studiomdl failed for world model')
+
+    src_dir = GMOD / 'models' / MODEL_SUBDIR
+    dst_dir = ADDON / 'models' / MODEL_SUBDIR
+    dst_dir.mkdir(parents=True, exist_ok=True)
     copied = []
-    for p in sorted(src.glob('wpn_ak74.*')):
-        shutil.copy2(p, dst / p.name)
-        copied.append(p.name)
-    print('world model ->', copied)
+    for p in sorted(src_dir.glob('wpn_ak74.*')):
+        if p.suffix.lower() in ('.mdl', '.vvd', '.vtx', '.phy'):
+            shutil.copy2(p, dst_dir / p.name)
+            copied.append(p.name)
+            p.unlink()
+    if not copied:
+        raise RuntimeError('studiomdl produced no worldmodel files')
+    _validate_world_idle(dst_dir / 'wpn_ak74.mdl')
+    print('world model (identity idle) ->', copied)
+
+
+def _validate_world_idle(mdl_path):
+    """Fail the build if the compiled idle animation rotates the root bone."""
+    d = Path(mdl_path).read_bytes()
+    rest_quat = struct.unpack_from('<4f', d, 664 + 44)
+    if any(abs(v) > 1e-4 for v in rest_quat[:3]) or abs(rest_quat[3] - 1) > 1e-4:
+        raise RuntimeError('worldmodel rest root is not identity: %r' % (rest_quat,))
+    lanim, aidx = struct.unpack_from('<2i', d, 180)
+    if lanim < 1:
+        raise RuntimeError('worldmodel has no animation descriptor')
+    anim_off = struct.unpack_from('<i', d, aidx + 56)[0]
+    rec = aidx + anim_off
+    bone, flags, _ = struct.unpack_from('<BBh', d, rec)
+    # bone 255 / flags 0 means the compiler optimized the one-frame root
+    # away, which is exactly the identity idle we expect.
+    if bone == 255 and flags == 0:
+        return
+    if flags & 0x20:
+        q = struct.unpack_from('<Q', d, rec + 4)[0]
+        x = (((q) & 0x1FFFFF) - 1048576) / 1048576.5
+        y = (((q >> 21) & 0x1FFFFF) - 1048576) / 1048576.5
+        z = (((q >> 42) & 0x1FFFFF) - 1048576) / 1048576.5
+        if abs(x) + abs(y) + abs(z) > 1e-4:
+            raise RuntimeError('worldmodel idle root rotation is not identity: %r' % ((x, y, z),))
+        return
+    if flags & 0x02:
+        w0, w1, w2, _ = struct.unpack_from('<HHHH', d, rec + 4)
+        x = (w0 - 32768) / 32768.5
+        y = (w1 - 32768) / 32768.5
+        z = ((w2 & 0x7fff) - 16384) / 16384.5
+        if abs(x) + abs(y) + abs(z) > 1e-4:
+            raise RuntimeError('worldmodel idle root rotation is not identity: %r' % ((x, y, z),))
+        return
+    if flags != 0:
+        raise RuntimeError('unexpected worldmodel root animation flags: %#x' % flags)
 
 
 def convert_sounds():
@@ -503,7 +591,7 @@ def main():
     meta = json.loads((BUILD / 'meta.json').read_text(encoding='utf-8'))
     copy_materials()
     convert_scope_overlay()
-    copy_world_model()
+    build_world_model()
     convert_sounds()
     compile_model(meta)
     package_model()
