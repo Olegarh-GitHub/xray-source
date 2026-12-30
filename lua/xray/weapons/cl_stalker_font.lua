@@ -3,8 +3,8 @@
 XRAY_WEAPONS = XRAY_WEAPONS or {}
 XRAY_WEAPONS.Client = XRAY_WEAPONS.Client or {}
 
--- The glyph atlas is loaded from cl_stalker_font_data.lua, whose filename
--- sorts after this file. Capture the table lazily instead of at load time.
+-- The glyph atlas is provided by cl_stalker_font_data.lua. Look it up
+-- lazily so include order changes cannot capture a nil table at load time.
 local fontMaterial
 
 local function fontData()
