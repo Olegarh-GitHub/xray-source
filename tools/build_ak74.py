@@ -35,6 +35,7 @@ OLR_GD = OLR_GAMEDATA
 OLR_WEAPONS = ADDONS / 'olr_weapons'
 OLR_PROPS = ADDONS / 'olr_autoprops'
 MODEL_SUBDIR = 'olr/weapons'
+WORLD_MODEL_SUBDIR = 'xray_weapons'
 
 def build_casing_sound():
     """Generate a soft, short brass tick for casing impacts."""
@@ -173,8 +174,13 @@ def build_world_model():
     qc_src = (WORLD_MODEL_SRC / 'wpn_ak74.qc').read_text(encoding='utf-8', errors='replace')
     qc_src = qc_src.replace('$sequence idle "wpn_ak74_body.smd"',
                             '$sequence idle "wpn_ak74_idle.smd"')
-    if 'wpn_ak74_idle.smd' not in qc_src:
-        raise RuntimeError('worldmodel QC has no idle sequence line to patch')
+    # olr_weapons ships an old wpn_ak74.mdl under the same models/olr/weapons
+    # path. GMod may mount that addon after this one, so the corrected
+    # worldmodel must live under a unique path instead of racing on VFS order.
+    qc_src = qc_src.replace('$modelname "olr/weapons/wpn_ak74.mdl"',
+                            '$modelname "%s/wpn_ak74.mdl"' % WORLD_MODEL_SUBDIR)
+    if 'wpn_ak74_idle.smd' not in qc_src or WORLD_MODEL_SUBDIR not in qc_src:
+        raise RuntimeError('worldmodel QC patch failed')
     qc = out_dir / 'wpn_ak74.qc'
     qc.write_text(qc_src, encoding='utf-8')
     log = out_dir / 'wpn_ak74.log'
@@ -186,8 +192,8 @@ def build_world_model():
         print(text[-6000:])
         raise SystemExit('studiomdl failed for world model')
 
-    src_dir = GMOD / 'models' / MODEL_SUBDIR
-    dst_dir = ADDON / 'models' / MODEL_SUBDIR
+    src_dir = GMOD / 'models' / WORLD_MODEL_SUBDIR
+    dst_dir = ADDON / 'models' / WORLD_MODEL_SUBDIR
     dst_dir.mkdir(parents=True, exist_ok=True)
     copied = []
     for p in sorted(src_dir.glob('wpn_ak74.*')):

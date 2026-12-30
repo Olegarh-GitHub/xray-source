@@ -10,7 +10,7 @@ SWEP.SlotPos = 1
 
 SWEP.Instructions = "ЛКМ — огонь | ПКМ — прицел | R — перезарядка (в режиме ГП — зарядить VOG из запаса) | T — режим огня (порядок: одиночный / ГП / авто) | N — патроны FMJ/AP | I — инвентарь (прицел, глушитель, ГП)"
 SWEP.ViewModel = "models/olr/weapons/wpn_ak74_hud.mdl"
-SWEP.WorldModel = "models/olr/weapons/wpn_ak74.mdl"
+SWEP.WorldModel = "models/xray_weapons/wpn_ak74.mdl"
 SWEP.UseHands = false
 SWEP.ViewModelFOV = 65
 SWEP.BobScale = 0
